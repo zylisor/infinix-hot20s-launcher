@@ -11,11 +11,9 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.os.PowerManager
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
@@ -36,6 +34,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.hot20s.launcher.data.AppRepository
 import com.hot20s.launcher.data.AppUpdater
+import com.hot20s.launcher.data.DeviceGuard
 import com.hot20s.launcher.data.GameBooster
 import com.hot20s.launcher.data.LauncherPrefs
 import com.hot20s.launcher.data.SystemStatsProvider
@@ -127,22 +126,6 @@ class HomeActivity : AppCompatActivity() {
     private var lastAutoUpdateAttemptMs = 0L
     private var freeFireLaunching = false
     private var pendingBoostFreedBytes = 0L
-    private var freeFireWakeLock: PowerManager.WakeLock? = null
-
-    // Second light boost after Free Fire starts loading.
-    private val secondBoostRunnable = Runnable {
-        if (!prefs.freeFireBoost) return@Runnable
-        gameBooster.boost { result ->
-            pendingBoostFreedBytes += result.freedBytes
-            if (result.freedBytes >= 4L * 1024L * 1024L) {
-                Toast.makeText(
-                    applicationContext,
-                    "Free Fire Boost: ${GameBooster.formatMb(result.freedBytes)} more freed",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        }
-    }
 
     private val systemReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -172,7 +155,12 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        DisplayUtils.lockPortraitIfSupported(this)
+        if (!DeviceGuard.isAllowedDevice()) {
+            Toast.makeText(this, "Hot20S Launcher is only for the Infinix Hot 20S (Android 12)", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        DisplayUtils.lockPortrait(this)
         prefs = LauncherPrefs(this)
         repo = AppRepository(this)
         updater = AppUpdater(this)
@@ -365,32 +353,28 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun registerWallpaperListener() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            val listener = WallpaperManager.OnColorsChangedListener { _, which ->
-                if ((which and WallpaperManager.FLAG_SYSTEM) != 0) {
-                    runOnUiThread {
-                        palette = ThemeEngine.compute(this, prefs.themeMode)
-                        DisplayUtils.configureEdgeToEdge(this, palette.lightSystemBars)
-                        applyThemeToChrome()
-                        refreshAllViews(preservePage = true)
-                    }
+        val listener = WallpaperManager.OnColorsChangedListener { _, which ->
+            if ((which and WallpaperManager.FLAG_SYSTEM) != 0) {
+                runOnUiThread {
+                    palette = ThemeEngine.compute(this, prefs.themeMode)
+                    DisplayUtils.configureEdgeToEdge(this, palette.lightSystemBars)
+                    applyThemeToChrome()
+                    refreshAllViews(preservePage = true)
                 }
             }
-            wallpaperColorsListener = listener
-            try {
-                wallpaperManager.addOnColorsChangedListener(listener, mainHandler)
-            } catch (_: Exception) {
-            }
+        }
+        wallpaperColorsListener = listener
+        try {
+            wallpaperManager.addOnColorsChangedListener(listener, mainHandler)
+        } catch (_: Exception) {
         }
     }
 
     private fun unregisterWallpaperListener() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            wallpaperColorsListener?.let {
-                try {
-                    wallpaperManager.removeOnColorsChangedListener(it)
-                } catch (_: Exception) {
-                }
+        wallpaperColorsListener?.let {
+            try {
+                wallpaperManager.removeOnColorsChangedListener(it)
+            } catch (_: Exception) {
             }
         }
         wallpaperColorsListener = null
@@ -1068,11 +1052,8 @@ class HomeActivity : AppCompatActivity() {
             freeFireLaunching = true
             pendingBoostFreedBytes = 0L
             if (prefs.freeFireBoost) {
-                // Request the highest refresh rate right before the game opens.
-                DisplayUtils.preferHighestRefreshRate(this, force = true)
-                // Keep the screen on at full brightness while Free Fire is open.
-                DisplayUtils.releaseScreenWakeLock(freeFireWakeLock)
-                freeFireWakeLock = DisplayUtils.acquireScreenWakeLock(this)
+                // Clear background apps once, before the game opens. No work runs while
+                // Free Fire is in front, so the game gets steady frames and stable aim.
                 gameBooster.boost { result ->
                     pendingBoostFreedBytes += result.freedBytes
                     Toast.makeText(
@@ -1081,8 +1062,6 @@ class HomeActivity : AppCompatActivity() {
                         Toast.LENGTH_SHORT
                     ).show()
                 }
-                mainHandler.removeCallbacks(secondBoostRunnable)
-                mainHandler.postDelayed(secondBoostRunnable, SECOND_BOOST_DELAY_MS)
             }
             // Skip the open animation so Free Fire starts faster.
             val opts = try {
@@ -1166,9 +1145,6 @@ class HomeActivity : AppCompatActivity() {
         restoreLauncherPriority()
         if (freeFireLaunching) {
             freeFireLaunching = false
-            mainHandler.removeCallbacks(secondBoostRunnable)
-            DisplayUtils.releaseScreenWakeLock(freeFireWakeLock)
-            freeFireWakeLock = null
             val freed = pendingBoostFreedBytes
             pendingBoostFreedBytes = 0L
             // Android can block toasts while the game is in front, so report here too.
@@ -1220,12 +1196,7 @@ class HomeActivity : AppCompatActivity() {
             addAction(Intent.ACTION_TIMEZONE_CHANGED)
             addAction(Intent.ACTION_BATTERY_CHANGED)
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(systemReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(systemReceiver, filter)
-        }
+        registerReceiver(systemReceiver, filter)
 
         clockWidget?.startTicking()
         mainHandler.removeCallbacks(statsRefreshRunnable)
@@ -1283,16 +1254,9 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        mainHandler.removeCallbacks(secondBoostRunnable)
-        DisplayUtils.releaseScreenWakeLock(freeFireWakeLock)
-        freeFireWakeLock = null
         drawerAnimator?.cancel()
         unregisterWallpaperListener()
         repo.stopListening()
         super.onDestroy()
-    }
-
-    companion object {
-        private const val SECOND_BOOST_DELAY_MS = 2500L
     }
 }

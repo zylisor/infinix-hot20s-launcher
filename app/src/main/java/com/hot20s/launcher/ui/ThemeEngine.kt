@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.os.Build
 import androidx.core.graphics.ColorUtils
 import com.hot20s.launcher.model.ThemeMode
 
@@ -39,13 +38,9 @@ object ThemeEngine {
         val systemDark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
 
-        val wallColors: WallpaperColors? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            try {
-                WallpaperManager.getInstance(context).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
-            } catch (_: Exception) {
-                null
-            }
-        } else {
+        val wallColors: WallpaperColors? = try {
+            WallpaperManager.getInstance(context).getWallpaperColors(WallpaperManager.FLAG_SYSTEM)
+        } catch (_: Exception) {
             null
         }
 

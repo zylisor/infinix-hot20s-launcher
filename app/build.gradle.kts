@@ -17,10 +17,11 @@ android {
 
     defaultConfig {
         applicationId = "com.hot20s.launcher"
-        minSdk = 26
-        targetSdk = 35
-        versionCode = 8
-        versionName = "1.0.7"
+        // Android 12 only, for the Infinix Hot 20S (X6827)
+        minSdk = 31
+        targetSdk = 31
+        versionCode = 9
+        versionName = "1.0.8"
 
         buildConfigField("String", "GITHUB_OWNER", "\"zylisor\"")
         buildConfigField("String", "GITHUB_REPO", "\"infinix-hot20s-launcher\"")
@@ -57,6 +58,11 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    lint {
+        // This app is not on Google Play and is built only for Android 12 (API 31).
+        disable += "ExpiredTargetSdkVersion"
     }
 
     buildFeatures {

@@ -1,12 +1,12 @@
 # Hot20S Launcher
 
-A lightweight, native Kotlin Android home launcher crafted for the **Infinix Hot 20S** (Android 12 / XOS 10.6, 6.78" FHD+ 120Hz display).
+A lightweight, native Kotlin Android home launcher built only for the **Infinix Hot 20S** (model X6827) on **Android 12** (XOS 10.6, 6.78" FHD+ 120Hz display). It needs Android 12 (API 31), and it stops with a message on other phones.
 
 ## Download
 
 Grab the latest signed APK from [**Releases**](https://github.com/zylisor/infinix-hot20s-launcher/releases/latest).
 
-1. Download `Hot20SLauncher-v1.0.7.apk` on your phone.
+1. Download `Hot20SLauncher-v1.0.8.apk` on your phone.
 2. Tap the downloaded APK and allow **Install unknown apps** if prompted.
 3. Open **Hot20S Launcher**, tap the settings gear in the search bar, and select **Set as Default Home App** (or via XOS: *Settings → Apps & notifications → Default apps → Home app*).
 
@@ -19,9 +19,10 @@ Grab the latest signed APK from [**Releases**](https://github.com/zylisor/infini
 - **Swipe-Up App Drawer**: 1:1 vertical drag gesture, sticky search bar, recent apps strip, sorted A–Z grid, and a right-edge fast-scroll alphabet scrubber with floating letter bubble.
 - **App & Wallpaper Menus**: Long-press any icon for dynamic shortcuts, Add/Remove Home, App Info, Hide, or Uninstall. Long-press empty wallpaper for Settings, Wallpaper picker, Refresh, or Reset Layout.
 - **In-Launcher Settings**: Live mini preview card, theme/blur toggles, clock style, stats widget toggle, grid columns (`4`/`5`), home rows (`4`/`5`/`6`), icon scale (`80%`–`120%`), label & search pill toggles, and hidden apps manager.
+- **Android 12 Only, Hot 20S Only**: Built only for Android 12 (min and target SDK 31). Old-version code paths are removed. On a phone that is not an Infinix Hot 20S (X6827), the app shows a short message and closes.
 - **120Hz Aware & Edge-to-Edge**: Requests the display's highest refresh rate matching the current resolution and handles punch-hole cutouts and gesture navigation insets cleanly.
-- **Game Smoothness Helper**: Settings → Game Smoothness has one-tap buttons that open XOS Game Mode, the 120Hz display setting, and the Free Fire battery setting. The Free Fire battery button opens Free Fire's app info page, where you set Battery to Unrestricted. A short note explains that Android does not let a normal app lock the screen refresh rate, so the 120Hz display setting is the way to keep the screen smooth. The fourth button, Free Fire In-Game Settings, shows the steps to set FPS to High and graphics to Smooth, with a button to open Free Fire.
-- **Free Fire Priority Boost**: Free Fire (and Free Fire MAX) gets top priority. Before the game starts, the launcher clears its cached files and background apps to free RAM and CPU, and skips the open animation. A second light boost runs a moment later while the game loads. While Free Fire is open, the launcher lowers its own priority and stops all background work (widgets, package refresh, wallpaper listener). Right before launch, the launcher requests the display's highest refresh rate, and while Free Fire is open it keeps the screen on at full brightness (no dimming, with a 3-hour safety limit). The boost toast shows the freed RAM. Toggle it in Settings → Game Boost, or use **Boost now**.
+- **Game Smoothness Helper**: Settings → Game Smoothness has one-tap buttons that open XOS Game Mode, the 120Hz display setting, and the Free Fire battery setting. The Free Fire battery button opens Free Fire's app info page, where you set Battery to Unrestricted. A short note explains that Android does not let a normal app lock the screen refresh rate, so the 120Hz display setting is the way to keep the screen smooth. The fourth button, Free Fire In-Game Settings, shows the steps to set FPS to High and graphics to Smooth, with a button to open Free Fire. It also has an **aim shake fix**: lower General and Red Dot sensitivity by 10, set Gyroscope to 0, and use Normal FPS with Smooth graphics if the aim still shakes.
+- **Free Fire Priority Boost**: Free Fire (and Free Fire MAX) gets top priority. Before the game starts, the launcher clears its cached files and background apps once to free RAM and CPU, and skips the open animation. While Free Fire is open, the launcher lowers its own priority and stops all background work (widgets, package refresh, wallpaper listener). It does not run a second boost, does not force the refresh rate at launch, and does not hold the screen at maximum brightness while you play. The phone stays cooler and Free Fire keeps steady frames, so the aim does not shake. The boost toast shows the freed RAM. Toggle it in Settings → Game Boost, or use **Boost now**.
 - **Built-in GitHub Releases Updater**: Checks `zylisor/infinix-hot20s-launcher` Releases (manually or once every 24h), shows a subtle dot on the Settings gear when a new version is out, downloads the APK with live progress, and hands it straight to Android's package installer via `FileProvider`.
 
 ## Publishing Future Updates
@@ -38,7 +39,7 @@ Grab the latest signed APK from [**Releases**](https://github.com/zylisor/infini
 
 ## Building from Source
 
-Requires Android Studio / JDK 17+ (or JBR), Android SDK `android-36`, and Gradle 9.5+.
+Requires Android Studio / JDK 17+ (or JBR), Android SDK `android-36` for compiling (the app itself is Android 12 only: min and target SDK 31), and Gradle 9.5+.
 
 ```powershell
 # Debug APK

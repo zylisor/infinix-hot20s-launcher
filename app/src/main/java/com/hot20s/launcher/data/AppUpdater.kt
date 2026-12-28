@@ -3,7 +3,6 @@ package com.hot20s.launcher.data
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
@@ -398,15 +397,13 @@ class AppUpdater(context: Context) {
      * first needs to grant "Install unknown apps" permission (Settings screen opened).
      */
     fun installApk(apkFile: File): Boolean {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            if (!appContext.packageManager.canRequestPackageInstalls()) {
-                val permIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
-                    data = Uri.parse("package:${appContext.packageName}")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                appContext.startActivity(permIntent)
-                return false
+        if (!appContext.packageManager.canRequestPackageInstalls()) {
+            val permIntent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
+                data = Uri.parse("package:${appContext.packageName}")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
+            appContext.startActivity(permIntent)
+            return false
         }
         val uri = FileProvider.getUriForFile(
             appContext,

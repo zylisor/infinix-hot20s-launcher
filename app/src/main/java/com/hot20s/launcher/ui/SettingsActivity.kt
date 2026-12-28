@@ -35,6 +35,7 @@ import com.hot20s.launcher.BuildConfig
 import com.hot20s.launcher.R
 import com.hot20s.launcher.data.AppRepository
 import com.hot20s.launcher.data.AppUpdater
+import com.hot20s.launcher.data.DeviceGuard
 import com.hot20s.launcher.data.GameBooster
 import com.hot20s.launcher.data.LauncherPrefs
 import com.hot20s.launcher.data.SystemStatsProvider
@@ -75,7 +76,12 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        DisplayUtils.lockPortraitIfSupported(this)
+        if (!DeviceGuard.isAllowedDevice()) {
+            Toast.makeText(this, "Hot20S Launcher is only for the Infinix Hot 20S (Android 12)", Toast.LENGTH_LONG).show()
+            finish()
+            return
+        }
+        DisplayUtils.lockPortrait(this)
         prefs = LauncherPrefs(this)
         repo = AppRepository(this)
         updater = AppUpdater(this)
@@ -144,7 +150,7 @@ class SettingsActivity : AppCompatActivity() {
             setTextColor(palette.textPrimary)
         })
         titleCol.addView(TextView(this).apply {
-            text = "Glass Home for Infinix Hot 20S"
+            text = "Android 12 launcher for Infinix Hot 20S"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTextColor(palette.textSecondary)
         })
@@ -170,7 +176,7 @@ class SettingsActivity : AppCompatActivity() {
         themeCard.addView(divider())
         themeCard.addView(switchRow(
             title = "Frosted Wallpaper Blur",
-            subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Real-time Android 12+ glass blur" else "Requires Android 12 or newer",
+            subtitle = "Real-time Android 12 glass blur",
             checked = prefs.glassBlurEnabled
         ) { checked ->
             prefs.glassBlurEnabled = checked
@@ -269,7 +275,7 @@ class SettingsActivity : AppCompatActivity() {
         val boostCard = createCard()
         boostCard.addView(switchRow(
             title = "Free Fire Priority Boost",
-            subtitle = "Frees RAM, boosts refresh rate and keeps the screen on when Free Fire starts",
+            subtitle = "Frees RAM once before Free Fire starts, then leaves the game alone",
             checked = prefs.freeFireBoost
         ) { checked ->
             prefs.freeFireBoost = checked
@@ -307,7 +313,7 @@ class SettingsActivity : AppCompatActivity() {
         smoothCard.addView(navRow(
             iconRes = R.drawable.ic_bolt,
             title = "Free Fire In-Game Settings",
-            subtitle = "Steps to set FPS to High and graphics to Smooth"
+            subtitle = "Steps for Smooth graphics, High FPS and a steady aim"
         ) { showFreeFireGuideDialog() })
         smoothCard.addView(TextView(this).apply {
             text = "Note: Android does not let a normal app lock the screen refresh rate. Set 120Hz in the display setting above, and the Free Fire boost will keep asking for the highest rate."
@@ -643,15 +649,13 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun requestDefaultHomeRole() {
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val roleManager = getSystemService(Context.ROLE_SERVICE) as RoleManager
-                if (roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
-                    !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
-                ) {
-                    val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
-                    roleLauncher.launch(intent)
-                    return
-                }
+            val roleManager = getSystemService(Context.ROLE_SERVICE) as RoleManager
+            if (roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
+                !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+            ) {
+                val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
+                roleLauncher.launch(intent)
+                return
             }
             startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
         } catch (_: Exception) {
@@ -881,6 +885,19 @@ class SettingsActivity : AppCompatActivity() {
             setTextColor(palette.textSecondary)
             setPadding(0, 0, 0, DisplayUtils.dp(this@SettingsActivity, 8f))
         })
+        card.addView(TextView(this).apply {
+            text = "If your aim shakes"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.textPrimary)
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 4f), 0, 0)
+        })
+        card.addView(TextView(this).apply {
+            text = "1. Open Settings and tap Sensitivity.\n2. Lower General and Red Dot by 10.\n3. Set Gyroscope to 0.\n4. If it still shakes, set FPS to Normal and keep Graphics on Smooth."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(palette.textSecondary)
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 6f), 0, DisplayUtils.dp(this@SettingsActivity, 8f))
+        })
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, DisplayUtils.dp(this@SettingsActivity, 10f), 0, 0)
@@ -967,10 +984,7 @@ class SettingsActivity : AppCompatActivity() {
         // If user just granted "Install unknown apps" permission, resume installing cleanly
         val apk = pendingInstallApk
         if (apk != null && apk.exists()) {
-            val canInstall = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                packageManager.canRequestPackageInstalls()
-            } else true
-            if (canInstall) {
+            if (packageManager.canRequestPackageInstalls()) {
                 pendingInstallApk = null
                 updater.installApk(apk)
             }
