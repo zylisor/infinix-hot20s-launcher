@@ -282,6 +282,35 @@ class SettingsActivity : AppCompatActivity() {
         ) { runBoostNow() })
         contentContainer.addView(boostCard)
 
+        // GAME SMOOTHNESS
+        addSectionTitle("GAME SMOOTHNESS")
+        val smoothCard = createCard()
+        smoothCard.addView(rowLabel("Free Fire Smoothness Helper", "One-tap shortcuts to smooth screens and game settings"))
+        smoothCard.addView(navRow(
+            iconRes = R.drawable.ic_bolt,
+            title = "XOS Game Mode",
+            subtitle = "Open Game Mode for performance and touch boost"
+        ) { openXosGameMode() })
+        smoothCard.addView(divider())
+        smoothCard.addView(navRow(
+            iconRes = R.drawable.ic_refresh,
+            title = "120Hz Display Setting",
+            subtitle = "Open display settings and choose 120Hz, not Auto"
+        ) { openDisplaySettings() })
+        smoothCard.addView(divider())
+        smoothCard.addView(navRow(
+            iconRes = R.drawable.ic_settings,
+            title = "Free Fire Battery Setting",
+            subtitle = "Open Free Fire app info, then tap Battery and choose Unrestricted"
+        ) { openFreeFireBatterySetting() })
+        smoothCard.addView(TextView(this).apply {
+            text = "Note: Android does not let a normal app lock the screen refresh rate. Set 120Hz in the display setting above, and the Free Fire boost will keep asking for the highest rate."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(palette.textSecondary)
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 10f), 0, DisplayUtils.dp(this@SettingsActivity, 6f))
+        })
+        contentContainer.addView(smoothCard)
+
         // UPDATES
         addSectionTitle("UPDATES")
         val updateCard = createCard()
@@ -707,6 +736,104 @@ class SettingsActivity : AppCompatActivity() {
             WindowManager.LayoutParams.WRAP_CONTENT
         )
         dialog.show()
+    }
+
+    private fun openXosGameMode() {
+        // 1. Known XOS / Transsion Game Mode apps.
+        val known = listOf(
+            "com.transsion.wezone",
+            "com.transsion.gamemode",
+            "com.transsion.gamespace",
+            "com.transsion.xarena",
+            "com.transsion.game",
+            "com.transsion.gamehub",
+            "com.infinix.gamemode"
+        )
+        for (pkg in known) {
+            val launch = try {
+                packageManager.getLaunchIntentForPackage(pkg)
+            } catch (_: Exception) {
+                null
+            }
+            if (launch != null) {
+                try {
+                    startActivity(launch)
+                    return
+                } catch (_: Exception) {
+                }
+            }
+        }
+        // 2. Any other Transsion / Infinix app with "game" or "arena" in its name.
+        try {
+            val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val activities = packageManager.queryIntentActivities(launcherIntent, 0)
+            for (ri in activities) {
+                val pkg = ri.activityInfo.packageName
+                val label = try {
+                    ri.loadLabel(packageManager).toString()
+                } catch (_: Exception) {
+                    ""
+                }
+                val text = "$pkg $label".lowercase()
+                val gameApp = pkg.startsWith("com.transsion") || pkg.startsWith("com.infinix")
+                if (gameApp && (text.contains("game") || text.contains("arena"))) {
+                    val launch = packageManager.getLaunchIntentForPackage(pkg)
+                    if (launch != null) {
+                        try {
+                            startActivity(launch)
+                            return
+                        } catch (_: Exception) {
+                        }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+        }
+        // 3. Not found: open Settings and say where Game Mode is.
+        Toast.makeText(this, "Game Mode not found. Open Settings → Special Function → Game Mode", Toast.LENGTH_LONG).show()
+        try {
+            startActivity(Intent(Settings.ACTION_SETTINGS))
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun openDisplaySettings() {
+        try {
+            startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+            Toast.makeText(this, "Choose 120Hz (not Auto)", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_SETTINGS))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Unable to open display settings", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    private fun findFreeFirePackage(): String? {
+        return try {
+            packageManager.getInstalledApplications(0)
+                .firstOrNull {
+                    GameBooster.isFreeFire(it.packageName, packageManager.getApplicationLabel(it).toString())
+                }
+                ?.packageName
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun openFreeFireBatterySetting() {
+        val pkg = findFreeFirePackage()
+        if (pkg == null) {
+            Toast.makeText(this, "Free Fire is not installed", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
+            Toast.makeText(this, "Tap Battery and choose Unrestricted", Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+            Toast.makeText(this, "Unable to open Free Fire settings", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun runBoostNow() {
