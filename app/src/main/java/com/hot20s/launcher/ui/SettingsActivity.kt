@@ -269,7 +269,7 @@ class SettingsActivity : AppCompatActivity() {
         val boostCard = createCard()
         boostCard.addView(switchRow(
             title = "Free Fire Priority Boost",
-            subtitle = "Clears cache and background apps in two passes when Free Fire starts",
+            subtitle = "Frees RAM, boosts refresh rate and keeps the screen on when Free Fire starts",
             checked = prefs.freeFireBoost
         ) { checked ->
             prefs.freeFireBoost = checked

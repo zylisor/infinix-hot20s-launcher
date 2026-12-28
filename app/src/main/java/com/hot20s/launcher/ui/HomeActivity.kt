@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
@@ -126,6 +127,7 @@ class HomeActivity : AppCompatActivity() {
     private var lastAutoUpdateAttemptMs = 0L
     private var freeFireLaunching = false
     private var pendingBoostFreedBytes = 0L
+    private var freeFireWakeLock: PowerManager.WakeLock? = null
 
     // Second light boost after Free Fire starts loading.
     private val secondBoostRunnable = Runnable {
@@ -1066,6 +1068,11 @@ class HomeActivity : AppCompatActivity() {
             freeFireLaunching = true
             pendingBoostFreedBytes = 0L
             if (prefs.freeFireBoost) {
+                // Request the highest refresh rate right before the game opens.
+                DisplayUtils.preferHighestRefreshRate(this, force = true)
+                // Keep the screen on at full brightness while Free Fire is open.
+                DisplayUtils.releaseScreenWakeLock(freeFireWakeLock)
+                freeFireWakeLock = DisplayUtils.acquireScreenWakeLock(this)
                 gameBooster.boost { result ->
                     pendingBoostFreedBytes += result.freedBytes
                     Toast.makeText(
@@ -1160,6 +1167,8 @@ class HomeActivity : AppCompatActivity() {
         if (freeFireLaunching) {
             freeFireLaunching = false
             mainHandler.removeCallbacks(secondBoostRunnable)
+            DisplayUtils.releaseScreenWakeLock(freeFireWakeLock)
+            freeFireWakeLock = null
             val freed = pendingBoostFreedBytes
             pendingBoostFreedBytes = 0L
             // Android can block toasts while the game is in front, so report here too.
@@ -1275,6 +1284,8 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(secondBoostRunnable)
+        DisplayUtils.releaseScreenWakeLock(freeFireWakeLock)
+        freeFireWakeLock = null
         drawerAnimator?.cancel()
         unregisterWallpaperListener()
         repo.stopListening()
