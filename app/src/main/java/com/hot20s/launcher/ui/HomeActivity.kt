@@ -124,6 +124,23 @@ class HomeActivity : AppCompatActivity() {
     }
     private var isResumedState = false
     private var lastAutoUpdateAttemptMs = 0L
+    private var freeFireLaunching = false
+    private var pendingBoostFreedBytes = 0L
+
+    // Second light boost after Free Fire starts loading.
+    private val secondBoostRunnable = Runnable {
+        if (!prefs.freeFireBoost) return@Runnable
+        gameBooster.boost { result ->
+            pendingBoostFreedBytes += result.freedBytes
+            if (result.freedBytes >= 4L * 1024L * 1024L) {
+                Toast.makeText(
+                    applicationContext,
+                    "Free Fire Boost: ${GameBooster.formatMb(result.freedBytes)} more freed",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
 
     private val systemReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -1046,14 +1063,19 @@ class HomeActivity : AppCompatActivity() {
 
     private fun launchApp(app: AppEntry) {
         if (GameBooster.isFreeFire(app)) {
+            freeFireLaunching = true
+            pendingBoostFreedBytes = 0L
             if (prefs.freeFireBoost) {
-                gameBooster.boost {
+                gameBooster.boost { result ->
+                    pendingBoostFreedBytes += result.freedBytes
                     Toast.makeText(
                         applicationContext,
-                        "Free Fire Boost: background apps cleared",
+                        "Free Fire Boost: ${GameBooster.freedText(result.freedBytes)}",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
+                mainHandler.removeCallbacks(secondBoostRunnable)
+                mainHandler.postDelayed(secondBoostRunnable, SECOND_BOOST_DELAY_MS)
             }
             // Skip the open animation so Free Fire starts faster.
             val opts = try {
@@ -1064,6 +1086,27 @@ class HomeActivity : AppCompatActivity() {
             repo.launchApp(app, prefs, opts)
         } else {
             repo.launchApp(app, prefs)
+        }
+    }
+
+    /** Lets Free Fire take CPU time while the launcher is in the background. */
+    private fun lowerLauncherPriority() {
+        try {
+            android.os.Process.setThreadPriority(
+                android.os.Process.myTid(),
+                android.os.Process.THREAD_PRIORITY_BACKGROUND
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun restoreLauncherPriority() {
+        try {
+            android.os.Process.setThreadPriority(
+                android.os.Process.myTid(),
+                android.os.Process.THREAD_PRIORITY_DEFAULT
+            )
+        } catch (_: Exception) {
         }
     }
 
@@ -1113,6 +1156,21 @@ class HomeActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         isResumedState = true
+        restoreLauncherPriority()
+        if (freeFireLaunching) {
+            freeFireLaunching = false
+            mainHandler.removeCallbacks(secondBoostRunnable)
+            val freed = pendingBoostFreedBytes
+            pendingBoostFreedBytes = 0L
+            // Android can block toasts while the game is in front, so report here too.
+            if (prefs.freeFireBoost && freed > 0L) {
+                Toast.makeText(
+                    this,
+                    "Free Fire Boost: ${GameBooster.freedText(freed)}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
         repo.setRefreshPaused(false)
         registerWallpaperListener()
         DisplayUtils.preferHighestRefreshRate(this)
@@ -1196,6 +1254,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onPause() {
         isResumedState = false
+        if (freeFireLaunching) lowerLauncherPriority()
         repo.setRefreshPaused(true)
         unregisterWallpaperListener()
         cancelActiveDrag()
@@ -1208,10 +1267,21 @@ class HomeActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    override fun onStop() {
+        super.onStop()
+        // Android resets the main thread priority when the activity stops, so apply it again.
+        if (freeFireLaunching) lowerLauncherPriority()
+    }
+
     override fun onDestroy() {
+        mainHandler.removeCallbacks(secondBoostRunnable)
         drawerAnimator?.cancel()
         unregisterWallpaperListener()
         repo.stopListening()
         super.onDestroy()
+    }
+
+    companion object {
+        private const val SECOND_BOOST_DELAY_MS = 2500L
     }
 }

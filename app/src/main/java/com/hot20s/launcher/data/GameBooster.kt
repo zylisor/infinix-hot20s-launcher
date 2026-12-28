@@ -10,9 +10,12 @@ import java.util.concurrent.Executors
 
 /**
  * Gives Free Fire top priority on the device. Before the game starts, it clears
- * background processes of other user apps so the game gets the free RAM and CPU.
+ * the launcher's cached files and background processes of other user apps so the
+ * game gets the free RAM and CPU. Reports how much RAM was freed in the end.
  */
 class GameBooster(context: Context) {
+
+    data class BoostResult(val freedBytes: Long)
 
     private val appContext = context.applicationContext
     private val activityManager =
@@ -21,8 +24,10 @@ class GameBooster(context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
 
-    fun boost(onDone: (() -> Unit)? = null) {
+    fun boost(onDone: ((BoostResult) -> Unit)? = null) {
         executor.execute {
+            clearOwnCache()
+            val before = availableRam()
             try {
                 val self = appContext.packageName
                 val apps = packageManager.getInstalledApplications(0)
@@ -38,13 +43,58 @@ class GameBooster(context: Context) {
                 }
             } catch (_: Exception) {
             }
+            // Android frees the memory of killed apps a moment later. Poll for a short
+            // time and keep the best value, so the freed RAM is reported correctly.
+            var best = availableRam()
+            for (i in 0 until POLL_COUNT) {
+                try {
+                    Thread.sleep(POLL_INTERVAL_MS)
+                } catch (_: Exception) {
+                }
+                val now = availableRam()
+                if (now > best) best = now
+            }
+            val freed = (best - before).coerceAtLeast(0L)
             if (onDone != null) {
-                mainHandler.post { onDone() }
+                mainHandler.post { onDone(BoostResult(freed)) }
             }
         }
     }
 
+    /** Removes the launcher's own cached files. Keeps a downloaded update ready to install. */
+    private fun clearOwnCache() {
+        val dirs = listOfNotNull(appContext.cacheDir, appContext.externalCacheDir)
+        for (dir in dirs) {
+            val children = try {
+                dir.listFiles()
+            } catch (_: Exception) {
+                null
+            } ?: continue
+            for (child in children) {
+                if (child.name == "updates") continue
+                try {
+                    child.deleteRecursively()
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    private fun availableRam(): Long {
+        return try {
+            val memInfo = ActivityManager.MemoryInfo()
+            activityManager.getMemoryInfo(memInfo)
+            memInfo.availMem.coerceAtLeast(0L)
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
     companion object {
+        private const val POLL_COUNT = 5
+        private const val POLL_INTERVAL_MS = 150L
+        private const val ONE_MB = 1024L * 1024L
+
         private val FREE_FIRE_PACKAGES = setOf("com.dts.freefireth", "com.dts.freefiremax")
 
         fun isFreeFire(packageName: String, label: String? = null): Boolean {
@@ -55,5 +105,14 @@ class GameBooster(context: Context) {
         }
 
         fun isFreeFire(app: AppEntry): Boolean = isFreeFire(app.packageName, app.label)
+
+        fun formatMb(bytes: Long): String {
+            val mb = (bytes.coerceAtLeast(0L) / ONE_MB)
+            return "$mb MB"
+        }
+
+        /** Toast-friendly text for the RAM freed by a boost. */
+        fun freedText(bytes: Long): String =
+            if (bytes >= ONE_MB) "${formatMb(bytes)} freed" else "background apps cleared"
     }
 }

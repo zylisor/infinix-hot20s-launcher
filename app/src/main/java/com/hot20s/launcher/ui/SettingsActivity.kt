@@ -269,7 +269,7 @@ class SettingsActivity : AppCompatActivity() {
         val boostCard = createCard()
         boostCard.addView(switchRow(
             title = "Free Fire Priority Boost",
-            subtitle = "Clears background apps and frees RAM when Free Fire starts",
+            subtitle = "Clears cache and background apps in two passes when Free Fire starts",
             checked = prefs.freeFireBoost
         ) { checked ->
             prefs.freeFireBoost = checked
@@ -711,10 +711,8 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun runBoostNow() {
         Toast.makeText(this, "Boosting Free Fire…", Toast.LENGTH_SHORT).show()
-        gameBooster.boost {
-            val snap = statsProvider.snapshot()
-            val free = SystemStatsProvider.formatGb(snap.ramTotalBytes - snap.ramUsedBytes)
-            Toast.makeText(this, "Boost done · $free RAM free", Toast.LENGTH_SHORT).show()
+        gameBooster.boost { result ->
+            Toast.makeText(this, "Boost done · ${GameBooster.freedText(result.freedBytes)}", Toast.LENGTH_SHORT).show()
         }
     }
 
