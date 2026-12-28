@@ -90,12 +90,12 @@ class SystemStatsWidgetView(context: Context) : LinearLayout(context) {
         init {
             orientation = HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            val padH = DisplayUtils.dp(context, 6f)
+            val padH = DisplayUtils.dp(context, 4f)
             val padV = DisplayUtils.dp(context, 4f)
             setPadding(padH, padV, padH, padV)
 
             val ringBox = android.widget.FrameLayout(context)
-            val ringSize = DisplayUtils.dp(context, 42f)
+            val ringSize = DisplayUtils.dp(context, 38f)
             ringBox.addView(ring, android.widget.FrameLayout.LayoutParams(ringSize, ringSize))
             valueTv.apply {
                 gravity = Gravity.CENTER
@@ -125,7 +125,7 @@ class SystemStatsWidgetView(context: Context) : LinearLayout(context) {
                 includeFontPadding = false
             }
             subTv.apply {
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 10f)
                 fontFeatureSettings = "tnum"
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 maxLines = 1
@@ -136,7 +136,7 @@ class SystemStatsWidgetView(context: Context) : LinearLayout(context) {
                 topMargin = DisplayUtils.dp(context, 2f)
             })
             addView(labels, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply {
-                leftMargin = DisplayUtils.dp(context, 7f)
+                leftMargin = DisplayUtils.dp(context, 6f)
             })
         }
 

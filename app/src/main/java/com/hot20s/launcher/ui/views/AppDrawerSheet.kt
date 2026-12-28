@@ -30,6 +30,7 @@ import com.hot20s.launcher.model.AppEntry
 import com.hot20s.launcher.ui.DisplayUtils
 import com.hot20s.launcher.ui.LauncherPalette
 import com.hot20s.launcher.ui.ThemeEngine
+import kotlin.math.abs
 
 class AppDrawerSheet(context: Context) : FrameLayout(context) {
 
@@ -64,7 +65,7 @@ class AppDrawerSheet(context: Context) : FrameLayout(context) {
     private var recentApps: List<AppEntry> = emptyList()
     private var filteredApps: List<AppEntry> = emptyList()
     private var iconScale = 100
-    private var gridCols = 5
+    private var gridCols = -1
 
     private var activeLetters: List<String> = emptyList()
     private var lastScrubLetter: String? = null
@@ -275,8 +276,6 @@ class AppDrawerSheet(context: Context) : FrameLayout(context) {
 
         content.addView(listHost, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-
-        attachPullToClose(content)
     }
 
     fun applyInsets(topPx: Int, bottomPx: Int) {
@@ -473,84 +472,97 @@ class AppDrawerSheet(context: Context) : FrameLayout(context) {
         return if (ch in 'A'..'Z') ch.toString() else "#"
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private fun attachPullToClose(content: ViewGroup) {
-        val slop = ViewConfiguration.get(context).scaledTouchSlop
-        var startY = 0f
-        var dragging = false
-        var lastMoveY = 0f
-        var lastTime = 0L
-        var velocityY = 0f
+    private val dragSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private var sheetDownRawY = 0f
+    private var sheetDownRawX = 0f
+    private var sheetLastRawY = 0f
+    private var sheetLastTime = 0L
+    private var sheetVelocityY = 0f
+    private var sheetDragging = false
+    private var sheetStartedOnList = false
 
-        recyclerView.setOnTouchListener { _, ev ->
-            val atTop = !recyclerView.canScrollVertically(-1)
-            when (ev.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    startY = ev.rawY
-                    lastMoveY = ev.rawY
-                    lastTime = ev.eventTime
-                    velocityY = 0f
-                    dragging = false
-                    false
-                }
-                MotionEvent.ACTION_MOVE -> {
-                    val totalDy = ev.rawY - startY
-                    if (!dragging && atTop && totalDy > slop) {
-                        dragging = true
+    private fun isInsideList(rawX: Float, rawY: Float): Boolean {
+        val loc = IntArray(2)
+        recyclerView.getLocationOnScreen(loc)
+        return rawX >= loc[0] && rawX <= loc[0] + recyclerView.width &&
+            rawY >= loc[1] && rawY <= loc[1] + recyclerView.height
+    }
+
+    /**
+     * Swipe down anywhere in the drawer (header, search bar, recents, or the app grid
+     * when it is scrolled to the top) to close it.
+     */
+    override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                sheetDownRawY = ev.rawY
+                sheetDownRawX = ev.rawX
+                sheetLastRawY = ev.rawY
+                sheetLastTime = ev.eventTime
+                sheetVelocityY = 0f
+                sheetDragging = false
+                sheetStartedOnList = isInsideList(ev.rawX, ev.rawY)
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!sheetDragging) {
+                    val dy = ev.rawY - sheetDownRawY
+                    val dx = abs(ev.rawX - sheetDownRawX)
+                    val listCanScrollUp = sheetStartedOnList && recyclerView.canScrollVertically(-1)
+                    if (dy > dragSlop && dy > dx * 1.2f && !listCanScrollUp) {
+                        sheetDragging = true
                         hideKeyboard()
-                    }
-                    if (dragging) {
-                        val dt = (ev.eventTime - lastTime).coerceAtLeast(1L)
-                        velocityY = ((ev.rawY - lastMoveY) / dt) * 1000f
-                        lastMoveY = ev.rawY
-                        lastTime = ev.eventTime
-                        onDragCloseDelta?.invoke(totalDy.coerceAtLeast(0f))
-                        true
-                    } else {
-                        false
+                        sheetLastRawY = ev.rawY
+                        sheetLastTime = ev.eventTime
+                        return true
                     }
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (dragging) {
-                        dragging = false
-                        onDragCloseRelease?.invoke(velocityY)
-                        true
-                    } else {
-                        false
-                    }
-                }
-                else -> false
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                sheetDragging = false
             }
         }
+        return sheetDragging
+    }
 
-        // Also allow dragging down from the handle / header strip
-        handlePill.parent?.let { handle ->
-            (handle as View).setOnTouchListener { _, ev ->
-                when (ev.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> {
-                        startY = ev.rawY
-                        lastMoveY = ev.rawY
-                        lastTime = ev.eventTime
-                        velocityY = 0f
-                        true
-                    }
-                    MotionEvent.ACTION_MOVE -> {
-                        val dy = (ev.rawY - startY).coerceAtLeast(0f)
-                        val dt = (ev.eventTime - lastTime).coerceAtLeast(1L)
-                        velocityY = ((ev.rawY - lastMoveY) / dt) * 1000f
-                        lastMoveY = ev.rawY
-                        lastTime = ev.eventTime
-                        onDragCloseDelta?.invoke(dy)
-                        true
-                    }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        onDragCloseRelease?.invoke(velocityY)
-                        true
-                    }
-                    else -> false
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                sheetDownRawY = ev.rawY
+                sheetDownRawX = ev.rawX
+                sheetLastRawY = ev.rawY
+                sheetLastTime = ev.eventTime
+                sheetVelocityY = 0f
+                sheetDragging = false
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val totalDy = ev.rawY - sheetDownRawY
+                if (!sheetDragging && totalDy > dragSlop) {
+                    sheetDragging = true
+                    hideKeyboard()
+                    sheetLastRawY = ev.rawY
+                    sheetLastTime = ev.eventTime
                 }
+                if (sheetDragging) {
+                    val dt = (ev.eventTime - sheetLastTime).coerceAtLeast(1L)
+                    sheetVelocityY = ((ev.rawY - sheetLastRawY) / dt) * 1000f
+                    sheetLastRawY = ev.rawY
+                    sheetLastTime = ev.eventTime
+                    onDragCloseDelta?.invoke(totalDy.coerceAtLeast(0f))
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (sheetDragging) {
+                    sheetDragging = false
+                    onDragCloseRelease?.invoke(sheetVelocityY)
+                }
+                sheetDragging = false
+                return true
             }
         }
+        return super.onTouchEvent(ev)
     }
 
     fun focusSearch() {

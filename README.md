@@ -6,7 +6,7 @@ A lightweight, native Kotlin Android home launcher crafted for the **Infinix Hot
 
 Grab the latest signed APK from [**Releases**](https://github.com/zylisor/infinix-hot20s-launcher/releases/latest).
 
-1. Download `Hot20SLauncher-v1.0.1.apk` on your phone.
+1. Download `Hot20SLauncher-v1.0.2.apk` on your phone.
 2. Tap the downloaded APK and allow **Install unknown apps** if prompted.
 3. Open **Hot20S Launcher**, tap the settings gear in the search bar, and select **Set as Default Home App** (or via XOS: *Settings → Apps & notifications → Default apps → Home app*).
 

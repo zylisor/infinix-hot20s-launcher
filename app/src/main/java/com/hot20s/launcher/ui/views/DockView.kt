@@ -42,7 +42,7 @@ class DockView(context: Context) : LinearLayout(context) {
         val sidePad = DisplayUtils.dp(context, 14f)
         setPadding(sidePad, 0, sidePad, 0)
 
-        dockContainer = FrameLayout(context).apply {
+        dockContainer = DockContainer(context).apply {
             clipChildren = false
             clipToPadding = false
         }
@@ -251,6 +251,18 @@ class DockView(context: Context) : LinearLayout(context) {
             invalidate()
         }
 
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            // Never let this MATCH_PARENT overlay inflate the wrap-content dock when the
+            // parent measures us with AT_MOST; DockContainer sizes it afterwards.
+            val w = MeasureSpec.getSize(widthMeasureSpec)
+            val h = if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) {
+                MeasureSpec.getSize(heightMeasureSpec)
+            } else {
+                0
+            }
+            setMeasuredDimension(w, h)
+        }
+
         override fun onDraw(canvas: Canvas) {
             super.onDraw(canvas)
             if (slot < 0) return
@@ -265,6 +277,26 @@ class DockView(context: Context) : LinearLayout(context) {
             val r = DisplayUtils.dpF(context, 20f)
             canvas.drawRoundRect(rect, r, r, fillPaint)
             canvas.drawRoundRect(rect, r, r, strokePaint)
+        }
+    }
+
+    /**
+     * Keeps the wrap-content dock at its real height: a MATCH_PARENT child (the drop
+     * highlight) is remeasured to the final dock bounds instead of expanding the dock
+     * to all remaining space in the home column.
+     */
+    private class DockContainer(context: Context) : FrameLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+            val exactW = MeasureSpec.makeMeasureSpec(measuredWidth, MeasureSpec.EXACTLY)
+            val exactH = MeasureSpec.makeMeasureSpec(measuredHeight, MeasureSpec.EXACTLY)
+            for (i in 0 until childCount) {
+                val child = getChildAt(i)
+                val lp = child.layoutParams as LayoutParams
+                if (lp.width == LayoutParams.MATCH_PARENT && lp.height == LayoutParams.MATCH_PARENT) {
+                    child.measure(exactW, exactH)
+                }
+            }
         }
     }
 }

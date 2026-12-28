@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.Html
 import androidx.core.content.FileProvider
 import com.hot20s.launcher.BuildConfig
 import org.json.JSONObject
@@ -15,6 +16,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLDecoder
+import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -55,25 +58,199 @@ class AppUpdater(context: Context) {
     fun checkForUpdate(onResult: (UpdateCheckResult) -> Unit) {
         executor.execute {
             val result = try {
-                val conn = openConnection(getLatestApiUrl()).apply {
-                    setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
-                }
-                val code = conn.responseCode
-                if (code == 404) {
-                    UpdateCheckResult.UpToDate(BuildConfig.VERSION_NAME, BuildConfig.VERSION_NAME)
-                } else if (code !in 200..299) {
-                    UpdateCheckResult.Error("GitHub returned HTTP $code")
-                } else {
-                    val body = conn.inputStream.bufferedReader().use { it.readText() }
-                    conn.disconnect()
-                    parseRelease(body)
-                }
+                // The public REST API is limited to 60 requests/hour per IP and returns
+                // HTTP 403 once that limit is shared or used up, so the regular GitHub
+                // web endpoints (redirect + expanded assets + Atom feed) are the primary
+                // source and the API is only a fallback.
+                checkViaWeb() ?: checkViaApi()
             } catch (e: Exception) {
                 UpdateCheckResult.Error(e.localizedMessage ?: "Couldn't reach GitHub")
             }
             mainHandler.post { onResult(result) }
         }
+    }
+
+    private fun getWebBaseUrl(): String =
+        "https://github.com/${BuildConfig.GITHUB_OWNER}/${BuildConfig.GITHUB_REPO}"
+
+    private fun checkViaApi(): UpdateCheckResult {
+        val conn = openConnection(getLatestApiUrl()).apply {
+            setRequestProperty("Accept", "application/vnd.github+json")
+            setRequestProperty("X-GitHub-Api-Version", "2022-11-28")
+        }
+        try {
+            val code = conn.responseCode
+            return if (code == 404) {
+                UpdateCheckResult.UpToDate(BuildConfig.VERSION_NAME, BuildConfig.VERSION_NAME)
+            } else if (code !in 200..299) {
+                UpdateCheckResult.Error("GitHub returned HTTP $code")
+            } else {
+                val body = conn.inputStream.bufferedReader().use { it.readText() }
+                parseRelease(body)
+            }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /**
+     * Reads the latest release from GitHub's regular web endpoints:
+     * 1. /releases/latest redirects to /releases/tag/<tag>
+     * 2. /releases/expanded_assets/<tag> lists the APK download links
+     * 3. /releases.atom supplies the release title and notes
+     * Returns null when the page format is not understood, so the caller can try the API.
+     */
+    private fun checkViaWeb(): UpdateCheckResult? {
+        val base = getWebBaseUrl()
+        val currentVersion = BuildConfig.VERSION_NAME.removePrefix("v").removePrefix("V").trim()
+        val tag = fetchLatestTag(base) ?: return null
+        if (tag.isEmpty()) {
+            return UpdateCheckResult.UpToDate(BuildConfig.VERSION_NAME, BuildConfig.VERSION_NAME)
+        }
+        val remoteVersion = tag.removePrefix("v").removePrefix("V").trim()
+        if (remoteVersion.isEmpty()) return null
+
+        if (!isNewerVersion(remoteVersion, currentVersion)) {
+            return UpdateCheckResult.UpToDate(tag, currentVersion)
+        }
+
+        val encodedTag = URLEncoder.encode(tag, "UTF-8").replace("+", "%20")
+        val assetsHtml = httpGetText("$base/releases/expanded_assets/$encodedTag")
+        val apkHref = pickApkHref(assetsHtml)
+            ?: return UpdateCheckResult.Error("Release $tag found, but no APK asset is attached yet")
+        val apkName = apkHref.substringAfterLast('/')
+        val apkUrl = if (apkHref.startsWith("http")) apkHref else "https://github.com$apkHref"
+        val apkSize = parseAssetSize(assetsHtml, apkHref)
+
+        val entry = try {
+            parseAtomEntry(httpGetText("$base/releases.atom"), tag)
+        } catch (_: Exception) {
+            null
+        }
+        val release = UpdateRelease(
+            tagName = tag,
+            versionName = remoteVersion,
+            title = entry?.title?.takeIf { it.isNotBlank() } ?: "Hot20S Launcher $tag",
+            notes = entry?.notes?.takeIf { it.isNotBlank() }
+                ?: "Bug fixes and improvements. Tap Download & Install to update.",
+            apkName = apkName,
+            apkUrl = apkUrl,
+            apkSizeBytes = apkSize,
+            htmlUrl = "$base/releases/tag/$encodedTag",
+            publishedAt = entry?.updated.orEmpty()
+        )
+        return UpdateCheckResult.UpdateAvailable(release)
+    }
+
+    /** Returns the latest tag, "" when the repo has no releases yet, or null if unknown. */
+    private fun fetchLatestTag(base: String): String? {
+        val conn = openConnection("$base/releases/latest")
+        conn.instanceFollowRedirects = false
+        conn.setRequestProperty("Accept", "text/html,application/xhtml+xml")
+        try {
+            val code = conn.responseCode
+            if (code == 404) return ""
+            val marker = "/releases/tag/"
+            if (code in listOf(301, 302, 303, 307, 308)) {
+                val location = conn.getHeaderField("Location") ?: return null
+                val idx = location.indexOf(marker)
+                if (idx < 0) return null
+                val raw = location.substring(idx + marker.length)
+                    .substringBefore('?').substringBefore('#')
+                return URLDecoder.decode(raw, "UTF-8")
+            }
+            if (code in 200..299) {
+                val html = conn.inputStream.bufferedReader().use { it.readText() }
+                val match = Regex("/releases/tag/([^\"'?#<>\\s]+)").find(html) ?: return null
+                return URLDecoder.decode(match.groupValues[1], "UTF-8")
+            }
+            return null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun httpGetText(url: String): String {
+        val conn = openConnection(url)
+        conn.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+        try {
+            val code = conn.responseCode
+            if (code !in 200..299) throw IllegalStateException("GitHub returned HTTP $code")
+            return conn.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    private fun pickApkHref(html: String): String? {
+        val regex = Regex("href=\"([^\"]*/releases/download/[^\"]+\\.apk)\"")
+        var best: String? = null
+        for (match in regex.findAll(html)) {
+            val href = match.groupValues[1]
+            val name = href.substringAfterLast('/')
+            val bestName = best?.substringAfterLast('/').orEmpty()
+            if (best == null || (bestName.contains("debug", ignoreCase = true) && !name.contains("debug", ignoreCase = true))) {
+                best = href
+            }
+        }
+        return best
+    }
+
+    /** Reads the human-readable asset size (for example "756 KB") next to the APK link. */
+    private fun parseAssetSize(html: String, apkHref: String): Long {
+        val idx = html.indexOf(apkHref)
+        if (idx < 0) return 0L
+        val tail = html.substring(idx)
+        val match = Regex("(\\d+(?:\\.\\d+)?)\\s*(KB|MB|GB)").find(tail) ?: return 0L
+        val value = match.groupValues[1].toDoubleOrNull() ?: return 0L
+        val multiplier = when (match.groupValues[2]) {
+            "GB" -> 1024.0 * 1024.0 * 1024.0
+            "MB" -> 1024.0 * 1024.0
+            else -> 1024.0
+        }
+        return (value * multiplier).toLong()
+    }
+
+    private data class AtomEntry(val title: String, val notes: String, val updated: String)
+
+    private fun parseAtomEntry(feed: String, tag: String): AtomEntry? {
+        val entryRegex = Regex("<entry>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL)
+        val tagNeedle = "/releases/tag/$tag"
+        for (match in entryRegex.findAll(feed)) {
+            val block = match.groupValues[1]
+            if (!block.contains(tagNeedle)) continue
+            val title = Regex("<title>(.*?)</title>", RegexOption.DOT_MATCHES_ALL)
+                .find(block)?.groupValues?.get(1)?.trim().orEmpty()
+            val updated = Regex("<updated>(.*?)</updated>")
+                .find(block)?.groupValues?.get(1)?.trim().orEmpty()
+            val content = Regex("<content[^>]*>(.*?)</content>", RegexOption.DOT_MATCHES_ALL)
+                .find(block)?.groupValues?.get(1).orEmpty()
+            val notes = htmlToPlainText(content)
+            return AtomEntry(unescapeHtml(title), notes, updated)
+        }
+        return null
+    }
+
+    private fun unescapeHtml(text: String): String =
+        text.replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&#x27;", "'")
+            .replace("&amp;", "&")
+
+    private fun htmlToPlainText(escapedHtml: String): String {
+        val html = unescapeHtml(escapedHtml)
+        val plain = try {
+            Html.fromHtml(html, Html.FROM_HTML_MODE_LEGACY).toString()
+        } catch (_: Exception) {
+            html.replace(Regex("<[^>]+>"), " ")
+        }
+        return plain.lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
+            .trim()
     }
 
     private fun parseRelease(jsonText: String): UpdateCheckResult {

@@ -710,9 +710,9 @@ class SettingsActivity : AppCompatActivity() {
         render()
         updater.checkForUpdate { result ->
             isCheckingUpdate = false
-            prefs.lastUpdateCheckMs = System.currentTimeMillis()
             when (result) {
                 is UpdateCheckResult.UpdateAvailable -> {
+                    prefs.lastUpdateCheckMs = System.currentTimeMillis()
                     discoveredRelease = result.release
                     prefs.availableUpdateTag = result.release.tagName
                     updateStatusText = "Update ready: ${result.release.tagName}"
@@ -720,6 +720,7 @@ class SettingsActivity : AppCompatActivity() {
                     showUpdateDialog(result.release)
                 }
                 is UpdateCheckResult.UpToDate -> {
+                    prefs.lastUpdateCheckMs = System.currentTimeMillis()
                     discoveredRelease = null
                     prefs.availableUpdateTag = null
                     updateStatusText = "You're up to date (v${BuildConfig.VERSION_NAME})"

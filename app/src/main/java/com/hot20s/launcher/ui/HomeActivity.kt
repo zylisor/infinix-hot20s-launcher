@@ -120,6 +120,7 @@ class HomeActivity : AppCompatActivity() {
         }
     }
     private var isResumedState = false
+    private var lastAutoUpdateAttemptMs = 0L
 
     private val systemReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -1135,19 +1136,23 @@ class HomeActivity : AppCompatActivity() {
         val now = System.currentTimeMillis()
         val oneDayMs = 24L * 60L * 60L * 1000L
         if (now - prefs.lastUpdateCheckMs < oneDayMs) return
-        prefs.lastUpdateCheckMs = now
+        // Throttle retries after a failed check (for example, when offline).
+        if (now - lastAutoUpdateAttemptMs < 10L * 60L * 1000L) return
+        lastAutoUpdateAttemptMs = now
         updater.checkForUpdate { result ->
             when (result) {
                 is UpdateCheckResult.UpdateAvailable -> {
+                    prefs.lastUpdateCheckMs = now
                     prefs.availableUpdateTag = result.release.tagName
                     dockView.setUpdateAvailable(true)
                 }
                 is UpdateCheckResult.UpToDate -> {
+                    prefs.lastUpdateCheckMs = now
                     prefs.availableUpdateTag = null
                     dockView.setUpdateAvailable(false)
                 }
                 is UpdateCheckResult.Error -> {
-                    // Stay silent on background checks
+                    // Stay silent on background checks; retry on a later resume.
                 }
             }
         }
