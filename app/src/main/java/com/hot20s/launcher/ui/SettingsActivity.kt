@@ -1,0 +1,920 @@
+package com.hot20s.launcher.ui
+
+import android.app.Dialog
+import android.app.role.RoleManager
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.Window
+import android.view.WindowManager
+import android.widget.CompoundButton
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.SeekBar
+import android.widget.Switch
+import android.widget.TextView
+import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import com.hot20s.launcher.BuildConfig
+import com.hot20s.launcher.R
+import com.hot20s.launcher.data.AppRepository
+import com.hot20s.launcher.data.AppUpdater
+import com.hot20s.launcher.data.LauncherPrefs
+import com.hot20s.launcher.data.SystemStatsProvider
+import com.hot20s.launcher.data.UpdateCheckResult
+import com.hot20s.launcher.data.UpdateRelease
+import com.hot20s.launcher.model.ClockStyle
+import com.hot20s.launcher.model.ThemeMode
+import com.hot20s.launcher.ui.views.ClockWidgetView
+import com.hot20s.launcher.ui.views.SystemStatsWidgetView
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+
+class SettingsActivity : AppCompatActivity() {
+
+    private lateinit var prefs: LauncherPrefs
+    private lateinit var repo: AppRepository
+    private lateinit var updater: AppUpdater
+    private lateinit var statsProvider: SystemStatsProvider
+    private lateinit var palette: LauncherPalette
+
+    private lateinit var rootFrame: FrameLayout
+    private lateinit var contentContainer: LinearLayout
+
+    private var updateStatusText: String = ""
+    private var isCheckingUpdate: Boolean = false
+    private var discoveredRelease: UpdateRelease? = null
+    private var pendingInstallApk: File? = null
+
+    private val roleLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        Toast.makeText(this, "Default home setting updated", Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        prefs = LauncherPrefs(this)
+        repo = AppRepository(this)
+        updater = AppUpdater(this)
+        statsProvider = SystemStatsProvider(this)
+
+        DisplayUtils.preferHighestRefreshRate(this)
+        rootFrame = FrameLayout(this)
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            clipToPadding = false
+        }
+        contentContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val side = DisplayUtils.dp(this@SettingsActivity, 16f)
+            setPadding(side, DisplayUtils.dp(this@SettingsActivity, 12f), side, DisplayUtils.dp(this@SettingsActivity, 32f))
+        }
+        scroll.addView(contentContainer)
+        rootFrame.addView(scroll)
+        setContentView(rootFrame)
+
+        ViewCompat.setOnApplyWindowInsetsListener(rootFrame) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            val top = maxOf(bars.top, cutout.top)
+            scroll.setPadding(bars.left, top, bars.right, bars.bottom)
+            insets
+        }
+
+        repo.reload { render() }
+        render()
+    }
+
+    private fun render() {
+        palette = ThemeEngine.compute(this, prefs.themeMode)
+        DisplayUtils.configureEdgeToEdge(this, palette.lightSystemBars)
+        rootFrame.setBackgroundColor(palette.drawerScrim)
+        DisplayUtils.applyWindowBlur(
+            this,
+            if (prefs.glassBlurEnabled) DisplayUtils.dp(this, 26f) else 0
+        )
+
+        contentContainer.removeAllViews()
+
+        // Top Bar
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 6f), 0, DisplayUtils.dp(this@SettingsActivity, 16f))
+        }
+        val backBtn = ImageView(this).apply {
+            setImageResource(R.drawable.ic_back)
+            setColorFilter(palette.textPrimary)
+            val pad = DisplayUtils.dp(this@SettingsActivity, 10f)
+            setPadding(pad, pad, pad, pad)
+            background = ThemeEngine.glassDrawable(palette.glassFill, palette.glassBorder, DisplayUtils.dpF(this@SettingsActivity, 20f))
+            setOnClickListener { finish() }
+        }
+        val btnSz = DisplayUtils.dp(this, 40f)
+        topBar.addView(backBtn, LinearLayout.LayoutParams(btnSz, btnSz))
+        val titleCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        titleCol.addView(TextView(this).apply {
+            text = "Launcher Settings"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.textPrimary)
+        })
+        titleCol.addView(TextView(this).apply {
+            text = "Glass Home for Infinix Hot 20S"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(palette.textSecondary)
+        })
+        topBar.addView(titleCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            leftMargin = DisplayUtils.dp(this@SettingsActivity, 14f)
+        })
+        contentContainer.addView(topBar)
+
+        // Live preview card
+        contentContainer.addView(buildPreviewCard())
+
+        // APPEARANCE
+        addSectionTitle("APPEARANCE")
+        val themeCard = createCard()
+        themeCard.addView(rowLabel("Glass Theme", "Follows your wallpaper colors automatically"))
+        themeCard.addView(chipRow(
+            options = ThemeMode.entries.map { it.key to it.label },
+            selectedKey = prefs.themeMode.key
+        ) { key ->
+            prefs.themeMode = ThemeMode.fromKey(key)
+            render()
+        })
+        themeCard.addView(divider())
+        themeCard.addView(switchRow(
+            title = "Frosted Wallpaper Blur",
+            subtitle = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Real-time Android 12+ glass blur" else "Requires Android 12 or newer",
+            checked = prefs.glassBlurEnabled
+        ) { checked ->
+            prefs.glassBlurEnabled = checked
+            render()
+        })
+        contentContainer.addView(themeCard)
+
+        // CLOCK & WIDGETS
+        addSectionTitle("CLOCK & WIDGETS")
+        val clockCard = createCard()
+        clockCard.addView(rowLabel("Clock Style", "Tap clock for Alarms, date for Calendar"))
+        clockCard.addView(chipRow(
+            options = ClockStyle.entries.map { it.key to it.label },
+            selectedKey = prefs.clockStyle.key
+        ) { key ->
+            prefs.clockStyle = ClockStyle.fromKey(key)
+            render()
+        })
+        clockCard.addView(divider())
+        clockCard.addView(switchRow(
+            title = "Live System Stats Widget",
+            subtitle = "Battery %, RAM usage, and free storage rings",
+            checked = prefs.showStatsWidget
+        ) { checked ->
+            prefs.showStatsWidget = checked
+            render()
+        })
+        contentContainer.addView(clockCard)
+
+        // GRID & ICONS
+        addSectionTitle("HOME & GRID")
+        val gridCard = createCard()
+        gridCard.addView(rowLabel("Grid Columns", "Also controls dock slots & app drawer columns"))
+        gridCard.addView(chipRow(
+            options = listOf("4" to "4 Columns", "5" to "5 Columns"),
+            selectedKey = prefs.gridColumns.toString()
+        ) { key ->
+            prefs.gridColumns = key.toInt()
+            render()
+        })
+        gridCard.addView(divider())
+        gridCard.addView(rowLabel("Home Rows", "Total rows per page"))
+        gridCard.addView(chipRow(
+            options = listOf("4" to "4 Rows", "5" to "5 Rows", "6" to "6 Rows"),
+            selectedKey = prefs.gridRows.toString()
+        ) { key ->
+            prefs.gridRows = key.toInt()
+            render()
+        })
+        gridCard.addView(divider())
+        gridCard.addView(iconScaleSlider())
+        gridCard.addView(divider())
+        gridCard.addView(switchRow("Show Home Labels", "Display app names under home icons", prefs.showHomeLabels) {
+            prefs.showHomeLabels = it
+        })
+        gridCard.addView(divider())
+        gridCard.addView(switchRow("Show Dock Labels", "Display app names inside bottom dock", prefs.showDockLabels) {
+            prefs.showDockLabels = it
+        })
+        gridCard.addView(divider())
+        gridCard.addView(switchRow("Show Bottom Search Pill", "Quick search bar with settings shortcut", prefs.showSearchPill) {
+            prefs.showSearchPill = it
+        })
+        contentContainer.addView(gridCard)
+
+        // APPS & SYSTEM
+        addSectionTitle("APPS & SYSTEM")
+        val sysCard = createCard()
+        sysCard.addView(navRow(
+            iconRes = R.drawable.ic_home,
+            title = "Set as Default Home App",
+            subtitle = "Switch from XOS Launcher to Hot20S Launcher"
+        ) { requestDefaultHomeRole() })
+        sysCard.addView(divider())
+        val hiddenCount = prefs.hiddenApps.size
+        sysCard.addView(navRow(
+            iconRes = R.drawable.ic_hide,
+            title = "Hidden Apps",
+            subtitle = if (hiddenCount == 0) "No hidden apps" else "$hiddenCount hidden — tap to restore"
+        ) { showHiddenAppsDialog() })
+        sysCard.addView(divider())
+        sysCard.addView(navRow(
+            iconRes = R.drawable.ic_refresh,
+            title = "Reset Home Layout",
+            subtitle = "Rebuild default Pixel-style pages & dock"
+        ) {
+            prefs.resetLayoutFlag()
+            val apps = repo.getCachedApps()
+            if (apps.isNotEmpty()) prefs.seedDefaultLayout(apps)
+            Toast.makeText(this, "Home layout will reset on return", Toast.LENGTH_SHORT).show()
+        })
+        contentContainer.addView(sysCard)
+
+        // UPDATES
+        addSectionTitle("UPDATES")
+        val updateCard = createCard()
+        val statusSubtitle = when {
+            isCheckingUpdate -> "Checking GitHub Releases…"
+            discoveredRelease != null -> "Update ready: ${discoveredRelease!!.tagName} (current v${BuildConfig.VERSION_NAME})"
+            prefs.availableUpdateTag != null -> "Update available: ${prefs.availableUpdateTag} — tap to check"
+            updateStatusText.isNotEmpty() -> updateStatusText
+            else -> {
+                val last = prefs.lastUpdateCheckMs
+                val lastLabel = if (last > 0L) {
+                    val fmt = SimpleDateFormat("MMM d, HH:mm", Locale.getDefault()).format(Date(last))
+                    " • Checked $fmt"
+                } else ""
+                "Current v${BuildConfig.VERSION_NAME}$lastLabel"
+            }
+        }
+        updateCard.addView(navRow(
+            iconRes = R.drawable.ic_download,
+            title = if (discoveredRelease != null) "Install ${discoveredRelease!!.tagName}" else "Check for Updates",
+            subtitle = statusSubtitle
+        ) {
+            val rel = discoveredRelease
+            if (rel != null) {
+                showUpdateDialog(rel)
+            } else {
+                triggerUpdateCheck()
+            }
+        })
+        updateCard.addView(divider())
+        updateCard.addView(switchRow(
+            title = "Auto-check Daily",
+            subtitle = "Quietly checks GitHub Releases once every 24h",
+            checked = prefs.autoCheckUpdates
+        ) { enabled ->
+            prefs.autoCheckUpdates = enabled
+        })
+        updateCard.addView(divider())
+        updateCard.addView(navRow(
+            iconRes = R.drawable.ic_info,
+            title = "GitHub Releases",
+            subtitle = "${BuildConfig.GITHUB_OWNER}/${BuildConfig.GITHUB_REPO}"
+        ) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(updater.getReleasesPageUrl())))
+            } catch (_: Exception) {
+                Toast.makeText(this, "No browser found", Toast.LENGTH_SHORT).show()
+            }
+        })
+        contentContainer.addView(updateCard)
+
+        // Device footer
+        val hz = DisplayUtils.currentRefreshRate(this).toInt()
+        val dm = resources.displayMetrics
+        contentContainer.addView(TextView(this).apply {
+            text = "Hot20S Launcher v${BuildConfig.VERSION_NAME}  •  ${Build.MODEL}\nAndroid ${Build.VERSION.RELEASE}  •  ${dm.widthPixels}×${dm.heightPixels} @ ${hz} Hz"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+            setTextColor(palette.textSecondary)
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 20f), 0, DisplayUtils.dp(this@SettingsActivity, 8f))
+        })
+    }
+
+    private fun buildPreviewCard(): View {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ThemeEngine.glassDrawable(
+                palette.glassFill,
+                palette.glassBorder,
+                DisplayUtils.dpF(this@SettingsActivity, 26f),
+                DisplayUtils.dp(this@SettingsActivity, 1f)
+            )
+            setPadding(
+                DisplayUtils.dp(this@SettingsActivity, 10f),
+                DisplayUtils.dp(this@SettingsActivity, 12f),
+                DisplayUtils.dp(this@SettingsActivity, 10f),
+                DisplayUtils.dp(this@SettingsActivity, 14f)
+            )
+        }
+        val clock = ClockWidgetView(this).apply {
+            applyStyle(prefs.clockStyle, palette)
+            scaleX = 0.86f
+            scaleY = 0.86f
+        }
+        card.addView(clock)
+        if (prefs.showStatsWidget) {
+            val stats = SystemStatsWidgetView(this).apply {
+                applyPalette(palette)
+                updateStats(statsProvider.snapshot(), animate = false)
+            }
+            card.addView(stats, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                leftMargin = DisplayUtils.dp(this@SettingsActivity, 6f)
+                rightMargin = DisplayUtils.dp(this@SettingsActivity, 6f)
+                topMargin = DisplayUtils.dp(this@SettingsActivity, 4f)
+            })
+        }
+        return card
+    }
+
+    private fun iconScaleSlider(): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 8f), 0, DisplayUtils.dp(this@SettingsActivity, 6f))
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val title = TextView(this).apply {
+            text = "Icon Scale"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(palette.textPrimary)
+        }
+        val valueTv = TextView(this).apply {
+            text = "${prefs.iconScalePercent}%"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.accent)
+        }
+        top.addView(title, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        top.addView(valueTv)
+        box.addView(top)
+
+        val seek = SeekBar(this).apply {
+            max = 40 // 80..120
+            progress = (prefs.iconScalePercent - 80).coerceIn(0, 40)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    val pct = 80 + progress
+                    valueTv.text = "$pct%"
+                    if (fromUser) prefs.iconScalePercent = pct
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        box.addView(seek, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = DisplayUtils.dp(this@SettingsActivity, 6f)
+        })
+        return box
+    }
+
+    private fun addSectionTitle(title: String) {
+        contentContainer.addView(TextView(this).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
+            letterSpacing = 0.14f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.accent)
+            setPadding(
+                DisplayUtils.dp(this@SettingsActivity, 6f),
+                DisplayUtils.dp(this@SettingsActivity, 18f),
+                DisplayUtils.dp(this@SettingsActivity, 6f),
+                DisplayUtils.dp(this@SettingsActivity, 8f)
+            )
+        })
+    }
+
+    private fun createCard(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = ThemeEngine.glassDrawable(
+            palette.glassFill,
+            palette.glassBorder,
+            DisplayUtils.dpF(this@SettingsActivity, 24f),
+            DisplayUtils.dp(this@SettingsActivity, 1f)
+        )
+        setPadding(
+            DisplayUtils.dp(this@SettingsActivity, 16f),
+            DisplayUtils.dp(this@SettingsActivity, 12f),
+            DisplayUtils.dp(this@SettingsActivity, 16f),
+            DisplayUtils.dp(this@SettingsActivity, 12f)
+        )
+    }
+
+    private fun rowLabel(title: String, subtitle: String): View = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(0, DisplayUtils.dp(this@SettingsActivity, 4f), 0, DisplayUtils.dp(this@SettingsActivity, 8f))
+        addView(TextView(this@SettingsActivity).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(palette.textPrimary)
+        })
+        addView(TextView(this@SettingsActivity).apply {
+            text = subtitle
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(palette.textSecondary)
+        })
+    }
+
+    private fun chipRow(
+        options: List<Pair<String, String>>,
+        selectedKey: String,
+        onSelect: (String) -> Unit
+    ): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 2f), 0, DisplayUtils.dp(this@SettingsActivity, 8f))
+        }
+        for ((idx, pair) in options.withIndex()) {
+            val (key, label) = pair
+            val active = key == selectedKey
+            val chip = TextView(this).apply {
+                text = label
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                typeface = Typeface.create("sans-serif-medium", if (active) Typeface.BOLD else Typeface.NORMAL)
+                setTextColor(if (active) palette.textOnAccent else palette.textPrimary)
+                background = ThemeEngine.glassDrawable(
+                    fillColor = if (active) palette.accent else palette.glassFillStrong,
+                    borderColor = if (active) palette.accent else palette.glassBorder,
+                    cornerRadiusPx = DisplayUtils.dpF(this@SettingsActivity, 16f),
+                    strokeWidthPx = DisplayUtils.dp(this@SettingsActivity, 1f)
+                )
+                setPadding(
+                    DisplayUtils.dp(this@SettingsActivity, 8f),
+                    DisplayUtils.dp(this@SettingsActivity, 9f),
+                    DisplayUtils.dp(this@SettingsActivity, 8f),
+                    DisplayUtils.dp(this@SettingsActivity, 9f)
+                )
+                setOnClickListener { onSelect(key) }
+            }
+            row.addView(chip, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                if (idx > 0) leftMargin = DisplayUtils.dp(this@SettingsActivity, 6f)
+            })
+        }
+        return row
+    }
+
+    private fun switchRow(
+        title: String,
+        subtitle: String,
+        checked: Boolean,
+        onToggle: (Boolean) -> Unit
+    ): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 8f), 0, DisplayUtils.dp(this@SettingsActivity, 8f))
+        }
+        val textCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        textCol.addView(TextView(this).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(palette.textPrimary)
+        })
+        textCol.addView(TextView(this).apply {
+            text = subtitle
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(palette.textSecondary)
+        })
+        val toggle = Switch(this).apply {
+            isChecked = checked
+            setOnCheckedChangeListener { _: CompoundButton, isChecked: Boolean ->
+                onToggle(isChecked)
+            }
+        }
+        row.addView(textCol, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        row.addView(toggle)
+        row.setOnClickListener { toggle.isChecked = !toggle.isChecked }
+        return row
+    }
+
+    private fun navRow(
+        iconRes: Int,
+        title: String,
+        subtitle: String,
+        onClick: () -> Unit
+    ): View {
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 10f), 0, DisplayUtils.dp(this@SettingsActivity, 10f))
+            setOnClickListener { onClick() }
+        }
+        val icon = ImageView(this).apply {
+            setImageResource(iconRes)
+            setColorFilter(palette.accent)
+        }
+        val sz = DisplayUtils.dp(this, 22f)
+        row.addView(icon, LinearLayout.LayoutParams(sz, sz))
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(TextView(this).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(palette.textPrimary)
+        })
+        col.addView(TextView(this).apply {
+            text = subtitle
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(palette.textSecondary)
+        })
+        row.addView(col, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+            leftMargin = DisplayUtils.dp(this@SettingsActivity, 14f)
+        })
+        val chev = ImageView(this).apply {
+            setImageResource(R.drawable.ic_chevron_right)
+            setColorFilter(palette.textSecondary)
+        }
+        row.addView(chev, LinearLayout.LayoutParams(DisplayUtils.dp(this, 18f), DisplayUtils.dp(this, 18f)))
+        return row
+    }
+
+    private fun divider(): View = View(this).apply {
+        setBackgroundColor(ColorUtils.setAlphaComponent(palette.textPrimary, 22))
+        layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            DisplayUtils.dp(this@SettingsActivity, 1f)
+        ).apply {
+            topMargin = DisplayUtils.dp(this@SettingsActivity, 4f)
+            bottomMargin = DisplayUtils.dp(this@SettingsActivity, 4f)
+        }
+    }
+
+    private fun requestDefaultHomeRole() {
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val roleManager = getSystemService(Context.ROLE_SERVICE) as RoleManager
+                if (roleManager.isRoleAvailable(RoleManager.ROLE_HOME) &&
+                    !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
+                ) {
+                    val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
+                    roleLauncher.launch(intent)
+                    return
+                }
+            }
+            startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
+        } catch (_: Exception) {
+            try {
+                startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Open Settings → Apps → Default apps → Home", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun showHiddenAppsDialog() {
+        val hiddenKeys = prefs.hiddenApps.toList()
+        if (hiddenKeys.isEmpty()) {
+            Toast.makeText(this, "Long-press any app to hide it from the drawer", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val dialog = Dialog(this).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            window?.setGravity(Gravity.BOTTOM)
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ThemeEngine.glassDrawable(
+                palette.glassFillStrong,
+                palette.glassBorder,
+                DisplayUtils.dpF(this@SettingsActivity, 28f),
+                DisplayUtils.dp(this@SettingsActivity, 1f)
+            )
+            setPadding(
+                DisplayUtils.dp(this@SettingsActivity, 18f),
+                DisplayUtils.dp(this@SettingsActivity, 18f),
+                DisplayUtils.dp(this@SettingsActivity, 18f),
+                DisplayUtils.dp(this@SettingsActivity, 16f)
+            )
+        }
+        card.addView(TextView(this).apply {
+            text = "Hidden Apps (tap to restore)"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.textPrimary)
+            setPadding(0, 0, 0, DisplayUtils.dp(this@SettingsActivity, 10f))
+        })
+
+        for (key in hiddenKeys) {
+            val app = repo.getApp(key)
+            val label = app?.label ?: key.substringBefore("/")
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, DisplayUtils.dp(this@SettingsActivity, 10f), 0, DisplayUtils.dp(this@SettingsActivity, 10f))
+                if (app != null) {
+                    val iv = ImageView(this@SettingsActivity).apply { setImageDrawable(repo.getIcon(app)) }
+                    val sz = DisplayUtils.dp(this@SettingsActivity, 34f)
+                    addView(iv, LinearLayout.LayoutParams(sz, sz))
+                }
+                addView(TextView(this@SettingsActivity).apply {
+                    text = label
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
+                    setTextColor(palette.textPrimary)
+                }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    leftMargin = DisplayUtils.dp(this@SettingsActivity, 12f)
+                })
+                addView(TextView(this@SettingsActivity).apply {
+                    text = "Restore"
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    setTextColor(palette.accent)
+                })
+                setOnClickListener {
+                    prefs.unhideApp(key)
+                    dialog.dismiss()
+                    render()
+                }
+            }
+            card.addView(row)
+        }
+
+        val wrap = LinearLayout(this).apply {
+            val m = DisplayUtils.dp(this@SettingsActivity, 14f)
+            setPadding(m, m, m, DisplayUtils.dp(this@SettingsActivity, 24f))
+            addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        dialog.setContentView(wrap)
+        dialog.window?.setLayout(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT
+        )
+        dialog.show()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // If user just granted "Install unknown apps" permission, resume installing cleanly
+        val apk = pendingInstallApk
+        if (apk != null && apk.exists()) {
+            val canInstall = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                packageManager.canRequestPackageInstalls()
+            } else true
+            if (canInstall) {
+                pendingInstallApk = null
+                updater.installApk(apk)
+            }
+        }
+    }
+
+    private fun triggerUpdateCheck() {
+        if (isCheckingUpdate) return
+        isCheckingUpdate = true
+        updateStatusText = "Checking GitHub Releases…"
+        render()
+        updater.checkForUpdate { result ->
+            isCheckingUpdate = false
+            prefs.lastUpdateCheckMs = System.currentTimeMillis()
+            when (result) {
+                is UpdateCheckResult.UpdateAvailable -> {
+                    discoveredRelease = result.release
+                    prefs.availableUpdateTag = result.release.tagName
+                    updateStatusText = "Update ready: ${result.release.tagName}"
+                    render()
+                    showUpdateDialog(result.release)
+                }
+                is UpdateCheckResult.UpToDate -> {
+                    discoveredRelease = null
+                    prefs.availableUpdateTag = null
+                    updateStatusText = "You're up to date (v${BuildConfig.VERSION_NAME})"
+                    render()
+                    Toast.makeText(this, "You're on the latest version (v${BuildConfig.VERSION_NAME})", Toast.LENGTH_SHORT).show()
+                }
+                is UpdateCheckResult.Error -> {
+                    updateStatusText = "Update check failed: ${result.message}"
+                    render()
+                    Toast.makeText(this, result.message, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun showUpdateDialog(release: UpdateRelease) {
+        val cancelFlag = AtomicBoolean(false)
+        val dialog = Dialog(this).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            window?.setGravity(Gravity.BOTTOM)
+            setOnCancelListener { cancelFlag.set(true) }
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ThemeEngine.glassDrawable(
+                palette.glassFillStrong,
+                palette.glassBorder,
+                DisplayUtils.dpF(this@SettingsActivity, 28f),
+                DisplayUtils.dp(this@SettingsActivity, 1f)
+            )
+            setPadding(
+                DisplayUtils.dp(this@SettingsActivity, 20f),
+                DisplayUtils.dp(this@SettingsActivity, 20f),
+                DisplayUtils.dp(this@SettingsActivity, 20f),
+                DisplayUtils.dp(this@SettingsActivity, 18f)
+            )
+        }
+
+        card.addView(TextView(this).apply {
+            text = "Update Available • ${release.tagName}"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.textPrimary)
+        })
+        val sizeStr = if (release.apkSizeBytes > 0L) AppUpdater.formatMb(release.apkSizeBytes) else "APK"
+        card.addView(TextView(this).apply {
+            text = "v${BuildConfig.VERSION_NAME} → ${release.tagName}  •  $sizeStr"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(palette.accent)
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 4f), 0, DisplayUtils.dp(this@SettingsActivity, 10f))
+        })
+
+        val notesScroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = true
+        }
+        notesScroll.addView(TextView(this).apply {
+            text = release.notes.trim()
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f)
+            setTextColor(palette.textSecondary)
+        })
+        card.addView(notesScroll, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            DisplayUtils.dp(this@SettingsActivity, 140f)
+        ))
+
+        val progressTv = TextView(this).apply {
+            text = ""
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(palette.textSecondary)
+            visibility = View.GONE
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 10f), 0, DisplayUtils.dp(this@SettingsActivity, 4f))
+        }
+        val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progress = 0
+            visibility = View.GONE
+        }
+        card.addView(progressTv)
+        card.addView(progressBar, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            DisplayUtils.dp(this@SettingsActivity, 8f)
+        ))
+
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 16f), 0, 0)
+        }
+        val secondaryBtn = TextView(this).apply {
+            text = "Later"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(palette.textPrimary)
+            background = ThemeEngine.glassDrawable(
+                palette.glassFill,
+                palette.glassBorder,
+                DisplayUtils.dpF(this@SettingsActivity, 18f),
+                DisplayUtils.dp(this@SettingsActivity, 1f)
+            )
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 12f), 0, DisplayUtils.dp(this@SettingsActivity, 12f))
+            setOnClickListener {
+                cancelFlag.set(true)
+                dialog.dismiss()
+            }
+        }
+        val cachedApk = updater.getCachedApkFor(release)
+        val primaryBtn = TextView(this).apply {
+            text = if (cachedApk != null) "Install Now" else "Download & Install"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.textOnAccent)
+            background = ThemeEngine.glassDrawable(
+                palette.accent,
+                palette.accent,
+                DisplayUtils.dpF(this@SettingsActivity, 18f),
+                0
+            )
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 12f), 0, DisplayUtils.dp(this@SettingsActivity, 12f))
+        }
+
+        fun launchInstall(file: File) {
+            val started = updater.installApk(file)
+            if (!started) {
+                pendingInstallApk = file
+                Toast.makeText(
+                    this,
+                    "Allow Hot20S Launcher to install updates, then return here",
+                    Toast.LENGTH_LONG
+                ).show()
+            } else {
+                dialog.dismiss()
+            }
+        }
+
+        primaryBtn.setOnClickListener {
+            val ready = updater.getCachedApkFor(release)
+            if (ready != null) {
+                launchInstall(ready)
+                return@setOnClickListener
+            }
+            primaryBtn.isEnabled = false
+            primaryBtn.alpha = 0.65f
+            primaryBtn.text = "Downloading…"
+            secondaryBtn.text = "Cancel"
+            progressTv.visibility = View.VISIBLE
+            progressBar.visibility = View.VISIBLE
+            progressTv.text = "Starting download…"
+            updater.downloadApk(
+                release = release,
+                cancelFlag = cancelFlag,
+                onProgress = { downloaded, total ->
+                    val pct = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else 0
+                    progressBar.progress = pct
+                    progressTv.text = if (total > 0L) {
+                        "Downloading ${AppUpdater.formatMb(downloaded)} / ${AppUpdater.formatMb(total)} ($pct%)"
+                    } else {
+                        "Downloading ${AppUpdater.formatMb(downloaded)}…"
+                    }
+                },
+                onComplete = { file ->
+                    progressBar.progress = 100
+                    progressTv.text = "Download complete — opening installer…"
+                    primaryBtn.isEnabled = true
+                    primaryBtn.alpha = 1f
+                    primaryBtn.text = "Install Now"
+                    secondaryBtn.text = "Close"
+                    launchInstall(file)
+                },
+                onError = { err ->
+                    progressTv.text = err
+                    primaryBtn.isEnabled = true
+                    primaryBtn.alpha = 1f
+                    primaryBtn.text = "Retry"
+                    secondaryBtn.text = "Close"
+                }
+            )
+        }
+
+        btnRow.addView(secondaryBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        btnRow.addView(primaryBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.5f).apply {
+            leftMargin = DisplayUtils.dp(this@SettingsActivity, 10f)
+        })
+        card.addView(btnRow)
+
+        val wrap = LinearLayout(this).apply {
+            val m = DisplayUtils.dp(this@SettingsActivity, 14f)
+            setPadding(m, m, m, DisplayUtils.dp(this@SettingsActivity, 24f))
+            addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        dialog.setContentView(wrap)
+        dialog.window?.setLayout(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT
+        )
+        dialog.show()
+    }
+}

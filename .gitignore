@@ -1,0 +1,23 @@
+# Local build & signing secrets (never commit these!)
+local.properties
+keystore/
+keystore.properties
+*.jks
+*.keystore
+
+# Gradle & Android Studio
+.gradle/
+build/
+app/build/
+.idea/
+*.iml
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+.DS_Store
+Thumbs.db
+.freebuff/

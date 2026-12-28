@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Frosted glass home grid emblem -->
+    <path
+        android:fillColor="#E6FFFFFF"
+        android:pathData="M34,30h14c3.3,0 6,2.7 6,6v14c0,3.3 -2.7,6 -6,6H34c-3.3,0 -6,-2.7 -6,-6V36c0,-3.3 2.7,-6 6,-6z" />
+    <path
+        android:fillColor="#FF5EEAD4"
+        android:pathData="M62,30h12c3.3,0 6,2.7 6,6v12c0,3.3 -2.7,6 -6,6H62c-3.3,0 -6,-2.7 -6,-6V36c0,-3.3 2.7,-6 6,-6z" />
+    <path
+        android:fillColor="#99FFFFFF"
+        android:pathData="M34,60h14c3.3,0 6,2.7 6,6v8c0,3.3 -2.7,6 -6,6H34c-3.3,0 -6,-2.7 -6,-6v-8c0,-3.3 2.7,-6 6,-6z" />
+    <path
+        android:fillColor="#B3FFFFFF"
+        android:pathData="M62,58h12c3.3,0 6,2.7 6,6v10c0,3.3 -2.7,6 -6,6H62c-3.3,0 -6,-2.7 -6,-6V64c0,-3.3 2.7,-6 6,-6z" />
+</vector>
