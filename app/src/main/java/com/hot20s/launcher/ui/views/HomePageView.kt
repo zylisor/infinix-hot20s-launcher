@@ -78,7 +78,7 @@ class HomePageView(context: Context) : FrameLayout(context) {
             val iconView = AppIconView(context)
             iconView.bind(
                 app = app,
-                icon = repo.getIcon(app),
+                icon = repo.getCachedIcon(app),
                 palette = palette,
                 iconScalePercent = iconScalePercent,
                 showLabel = showLabels,
@@ -86,7 +86,7 @@ class HomePageView(context: Context) : FrameLayout(context) {
                 baseIconDp = if (cols >= 5) 52f else 58f
             )
             if (iconView.iconView.drawable == null) {
-                repo.loadIconAsync(app) { iconView.updateIcon(it) }
+                repo.loadIconAsync(app) { iconView.updateIconFor(app, it) }
             }
             iconView.setOnClickListener { onAppClick?.invoke(app) }
             iconView.setOnLongClickListener {

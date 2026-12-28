@@ -9,6 +9,7 @@ import android.os.Environment
 import android.os.StatFs
 import com.hot20s.launcher.model.SystemStats
 import java.util.Locale
+import kotlin.math.roundToInt
 
 class SystemStatsProvider(private val context: Context) {
 
@@ -24,7 +25,7 @@ class SystemStatsProvider(private val context: Context) {
         }
         val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
-        val batteryPct = if (level >= 0 && scale > 0) ((level * 100f) / scale).toInt().coerceIn(0, 100) else 0
+        val batteryPct = if (level >= 0 && scale > 0) ((level * 100f) / scale).roundToInt().coerceIn(0, 100) else 0
         val status = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
         val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
             status == BatteryManager.BATTERY_STATUS_FULL

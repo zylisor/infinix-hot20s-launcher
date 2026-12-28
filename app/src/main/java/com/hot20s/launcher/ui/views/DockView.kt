@@ -171,7 +171,7 @@ class DockView(context: Context) : LinearLayout(context) {
                 val iconView = AppIconView(context)
                 iconView.bind(
                     app = app,
-                    icon = repo.getIcon(app),
+                    icon = repo.getCachedIcon(app),
                     palette = palette,
                     iconScalePercent = iconScalePercent,
                     showLabel = showDockLabels,
@@ -179,7 +179,7 @@ class DockView(context: Context) : LinearLayout(context) {
                     baseIconDp = 52f
                 )
                 if (iconView.iconView.drawable == null) {
-                    repo.loadIconAsync(app) { iconView.updateIcon(it) }
+                    repo.loadIconAsync(app) { iconView.updateIconFor(app, it) }
                 }
                 iconView.setOnClickListener { onAppClick?.invoke(app) }
                 iconView.setOnLongClickListener {

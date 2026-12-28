@@ -148,8 +148,8 @@ class SystemStatsWidgetView(context: Context) : LinearLayout(context) {
         }
 
         fun setData(percent: Int, centerText: String, subtitle: String, animate: Boolean) {
-            valueTv.text = centerText
-            subTv.text = subtitle
+            if (valueTv.text.toString() != centerText) valueTv.text = centerText
+            if (subTv.text.toString() != subtitle) subTv.text = subtitle
             ring.setProgress(percent.toFloat(), animate)
         }
     }
@@ -170,6 +170,7 @@ class SystemStatsWidgetView(context: Context) : LinearLayout(context) {
         }
         private val oval = RectF()
         private var currentProgress = 0f
+        private var targetProgress = 0f
         private var animator: ValueAnimator? = null
 
         fun setColors(track: Int, progress: Int) {
@@ -180,8 +181,10 @@ class SystemStatsWidgetView(context: Context) : LinearLayout(context) {
 
         fun setProgress(target: Float, animate: Boolean) {
             val clamped = target.coerceIn(0f, 100f)
+            if (clamped == targetProgress) return
+            targetProgress = clamped
             animator?.cancel()
-            if (!animate || currentProgress == clamped) {
+            if (!animate) {
                 currentProgress = clamped
                 invalidate()
                 return

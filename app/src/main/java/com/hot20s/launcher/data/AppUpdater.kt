@@ -323,15 +323,6 @@ class AppUpdater(context: Context) {
     ) {
         executor.execute {
             val dir = updatesDir
-            // Clean older downloaded APKs so cache stays lean
-            dir.listFiles()?.forEach { old ->
-                if (old.isFile && old.name.endsWith(".apk")) {
-                    try {
-                        old.delete()
-                    } catch (_: Exception) {
-                    }
-                }
-            }
             val safeName = sanitizeFilename("Hot20SLauncher-${release.versionName}.apk")
             val targetFile = File(dir, safeName)
             val tempFile = File(dir, "$safeName.part")
@@ -344,7 +335,9 @@ class AppUpdater(context: Context) {
                     mainHandler.post { onError("Download failed (HTTP $code)") }
                     return@execute
                 }
-                val total = conn.contentLengthLong.takeIf { it > 0L } ?: release.apkSizeBytes
+                val expectedExact = conn.contentLengthLong.takeIf { it > 0L }
+                val expectedApprox = release.apkSizeBytes.takeIf { it > 0L } ?: 0L
+                val total = expectedExact ?: expectedApprox
                 BufferedInputStream(conn.inputStream).use { input ->
                     FileOutputStream(tempFile).use { output ->
                         val buffer = ByteArray(16 * 1024)
@@ -371,15 +364,35 @@ class AppUpdater(context: Context) {
                     }
                 }
 
-                if (tempFile.length() < 100_000L) {
+                val downloadedSize = tempFile.length()
+                // Web asset sizes are rounded (for example "1.14 MB"), so only compare closely.
+                val sizeMismatch = if (expectedExact != null) {
+                    downloadedSize != expectedExact
+                } else if (expectedApprox > 0L) {
+                    val diff = downloadedSize - expectedApprox
+                    val allowed = maxOf(64L * 1024L, expectedApprox / 20L)
+                    diff > allowed || diff < -allowed
+                } else {
+                    false
+                }
+                if (downloadedSize < 100_000L || sizeMismatch) {
                     tempFile.delete()
-                    mainHandler.post { onError("Downloaded file looks incomplete") }
+                    mainHandler.post { onError("Download incomplete. Tap Retry to download again.") }
                     return@execute
                 }
                 if (targetFile.exists()) targetFile.delete()
                 if (!tempFile.renameTo(targetFile)) {
                     tempFile.copyTo(targetFile, overwrite = true)
                     tempFile.delete()
+                }
+                // Remove older APKs only after the new file is complete.
+                dir.listFiles()?.forEach { old ->
+                    if (old.isFile && old.name.endsWith(".apk") && old.absolutePath != targetFile.absolutePath) {
+                        try {
+                            old.delete()
+                        } catch (_: Exception) {
+                        }
+                    }
                 }
                 mainHandler.post { onComplete(targetFile) }
             } catch (e: Exception) {
@@ -405,17 +418,27 @@ class AppUpdater(context: Context) {
             appContext.startActivity(permIntent)
             return false
         }
-        val uri = FileProvider.getUriForFile(
-            appContext,
-            "${appContext.packageName}.fileprovider",
-            apkFile
-        )
-        val intent = Intent(Intent.ACTION_VIEW).apply {
-            setDataAndType(uri, "application/vnd.android.package-archive")
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        return try {
+            val uri = FileProvider.getUriForFile(
+                appContext,
+                "${appContext.packageName}.fileprovider",
+                apkFile
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            appContext.startActivity(intent)
+            true
+        } catch (_: Exception) {
+            android.widget.Toast.makeText(
+                appContext,
+                "Unable to open the installer",
+                android.widget.Toast.LENGTH_SHORT
+            ).show()
+            // Treat it as handled so the dialog closes and no install loop starts.
+            true
         }
-        appContext.startActivity(intent)
-        return true
     }
 
     private fun openFollowingRedirects(startUrl: String): HttpURLConnection {

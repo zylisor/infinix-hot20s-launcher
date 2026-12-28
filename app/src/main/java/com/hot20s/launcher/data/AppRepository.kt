@@ -153,6 +153,9 @@ class AppRepository(context: Context) {
         return list
     }
 
+    /** Returns the icon only if it is already in RAM. Never blocks the main thread. */
+    fun getCachedIcon(entry: AppEntry): Drawable? = iconCache.get(entry.componentKey)
+
     fun getIcon(entry: AppEntry): Drawable? {
         iconCache.get(entry.componentKey)?.let { return it }
         return try {

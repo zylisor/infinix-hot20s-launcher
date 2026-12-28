@@ -61,12 +61,15 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var palette: LauncherPalette
 
     private lateinit var rootFrame: FrameLayout
+    private lateinit var contentScroll: ScrollView
     private lateinit var contentContainer: LinearLayout
 
+    private var blockedDevice = false
     private var updateStatusText: String = ""
     private var isCheckingUpdate: Boolean = false
     private var discoveredRelease: UpdateRelease? = null
     private var pendingInstallApk: File? = null
+    private var activeUpdateDialog: Dialog? = null
 
     private val roleLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -77,6 +80,7 @@ class SettingsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!DeviceGuard.isAllowedDevice()) {
+            blockedDevice = true
             Toast.makeText(this, "Hot20S Launcher is only for the Infinix Hot 20S (Android 12)", Toast.LENGTH_LONG).show()
             finish()
             return
@@ -90,7 +94,7 @@ class SettingsActivity : AppCompatActivity() {
 
         DisplayUtils.preferHighestRefreshRate(this)
         rootFrame = FrameLayout(this)
-        val scroll = ScrollView(this).apply {
+        contentScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
             clipToPadding = false
         }
@@ -99,19 +103,19 @@ class SettingsActivity : AppCompatActivity() {
             val side = DisplayUtils.dp(this@SettingsActivity, 16f)
             setPadding(side, DisplayUtils.dp(this@SettingsActivity, 12f), side, DisplayUtils.dp(this@SettingsActivity, 32f))
         }
-        scroll.addView(contentContainer)
-        rootFrame.addView(scroll)
+        contentScroll.addView(contentContainer)
+        rootFrame.addView(contentScroll)
         setContentView(rootFrame)
 
         ViewCompat.setOnApplyWindowInsetsListener(rootFrame) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
             val top = maxOf(bars.top, cutout.top)
-            scroll.setPadding(bars.left, top, bars.right, bars.bottom)
+            contentScroll.setPadding(bars.left, top, bars.right, bars.bottom)
             insets
         }
 
-        repo.reload { render() }
+        repo.reload { if (!isFinishing && !isDestroyed) render() }
         render()
     }
 
@@ -124,6 +128,7 @@ class SettingsActivity : AppCompatActivity() {
             if (prefs.glassBlurEnabled) DisplayUtils.dp(this, 26f) else 0
         )
 
+        val savedScrollY = contentScroll.scrollY
         contentContainer.removeAllViews()
 
         // Top Bar
@@ -313,7 +318,7 @@ class SettingsActivity : AppCompatActivity() {
         smoothCard.addView(navRow(
             iconRes = R.drawable.ic_bolt,
             title = "Free Fire In-Game Settings",
-            subtitle = "Steps for Smooth graphics, High FPS and a steady aim"
+            subtitle = "Balanced steps for fast touch and steady aim"
         ) { showFreeFireGuideDialog() })
         smoothCard.addView(TextView(this).apply {
             text = "Note: Android does not let a normal app lock the screen refresh rate. Set 120Hz in the display setting above, and the Free Fire boost will keep asking for the highest rate."
@@ -384,6 +389,8 @@ class SettingsActivity : AppCompatActivity() {
             setTextColor(palette.textSecondary)
             setPadding(0, DisplayUtils.dp(this@SettingsActivity, 20f), 0, DisplayUtils.dp(this@SettingsActivity, 8f))
         })
+        // Keep the user's place in Settings after a toggle or theme change.
+        contentScroll.post { contentScroll.scrollTo(0, savedScrollY) }
     }
 
     private fun buildPreviewCard(): View {
@@ -735,10 +742,14 @@ class SettingsActivity : AppCompatActivity() {
             card.addView(row)
         }
 
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
         val wrap = LinearLayout(this).apply {
             val m = DisplayUtils.dp(this@SettingsActivity, 14f)
             setPadding(m, m, m, DisplayUtils.dp(this@SettingsActivity, 24f))
-            addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         dialog.setContentView(wrap)
         dialog.window?.setLayout(
@@ -746,6 +757,14 @@ class SettingsActivity : AppCompatActivity() {
             WindowManager.LayoutParams.WRAP_CONTENT
         )
         dialog.show()
+        val maxHeight = (resources.displayMetrics.heightPixels * 0.7f).toInt()
+        scroll.post {
+            if (scroll.height > maxHeight) {
+                val lp = scroll.layoutParams
+                lp.height = maxHeight
+                scroll.layoutParams = lp
+            }
+        }
     }
 
     private fun openXosGameMode() {
@@ -868,35 +887,47 @@ class SettingsActivity : AppCompatActivity() {
             )
         }
         card.addView(TextView(this).apply {
-            text = "Free Fire Settings for Smooth Play"
+            text = "Free Fire: Fast Touch + Steady Aim"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.textPrimary)
         })
         card.addView(TextView(this).apply {
-            text = "1. Open Free Fire.\n2. Tap the gear icon at the top right.\n3. Tap Settings.\n4. Open the Graphics tab.\n5. Set Graphics to Smooth.\n6. Set FPS to High.\n7. Tap Confirm and restart the game."
+            text = "1. Open Free Fire, tap the gear icon, then tap Settings.\n2. Open the Graphics tab. Set Graphics to Smooth and FPS to High. Tap Confirm and restart the game."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(palette.textSecondary)
-            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 10f), 0, DisplayUtils.dp(this@SettingsActivity, 8f))
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 10f), 0, DisplayUtils.dp(this@SettingsActivity, 6f))
         })
         card.addView(TextView(this).apply {
-            text = "Smooth graphics and High FPS give the fastest touch response."
+            text = "3. In this launcher, open XOS Game Mode and turn on Performance and Touch boost.\n4. Set the display to 120Hz (not Auto).\n5. Set Free Fire battery to Unrestricted."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(palette.textSecondary)
+            setPadding(0, 0, 0, DisplayUtils.dp(this@SettingsActivity, 6f))
+        })
+        card.addView(TextView(this).apply {
+            text = "Keep FPS on High. Normal FPS makes touch feel heavy."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
             setTextColor(palette.textSecondary)
             setPadding(0, 0, 0, DisplayUtils.dp(this@SettingsActivity, 8f))
         })
         card.addView(TextView(this).apply {
-            text = "If your aim shakes"
+            text = "Keep aim steady without slow touch"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.textPrimary)
             setPadding(0, DisplayUtils.dp(this@SettingsActivity, 4f), 0, 0)
         })
         card.addView(TextView(this).apply {
-            text = "1. Open Settings and tap Sensitivity.\n2. Lower General and Red Dot by 10.\n3. Set Gyroscope to 0.\n4. If it still shakes, set FPS to Normal and keep Graphics on Smooth."
+            text = "1. Open Settings, then Sensitivity. Start with this balanced set: General 185, Red Dot 175, 2x Scope 165, 4x Scope 155, AWM Scope 100, Free Look 140.\n2. Set Gyroscope to 0.\n3. If aim shakes when scoped: open Controls, set Aim Precision to Precise on Scope.\n4. If it shakes in close fights too: choose Full Control.\n5. Change only the slider that shakes, by 5 at a time. Test in Training Ground."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(palette.textSecondary)
-            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 6f), 0, DisplayUtils.dp(this@SettingsActivity, 8f))
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 6f), 0, DisplayUtils.dp(this@SettingsActivity, 6f))
+        })
+        card.addView(TextView(this).apply {
+            text = "Do not lower every slider. That makes touch feel heavy. Fix aim shake with the sensitivity and Aim Precision steps above."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(palette.textSecondary)
+            setPadding(0, 0, 0, DisplayUtils.dp(this@SettingsActivity, 8f))
         })
         val btnRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -941,10 +972,14 @@ class SettingsActivity : AppCompatActivity() {
         })
         card.addView(btnRow)
 
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
         val wrap = LinearLayout(this).apply {
             val m = DisplayUtils.dp(this@SettingsActivity, 14f)
             setPadding(m, m, m, DisplayUtils.dp(this@SettingsActivity, 24f))
-            addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
         dialog.setContentView(wrap)
         dialog.window?.setLayout(
@@ -952,6 +987,14 @@ class SettingsActivity : AppCompatActivity() {
             WindowManager.LayoutParams.WRAP_CONTENT
         )
         dialog.show()
+        val maxHeight = (resources.displayMetrics.heightPixels * 0.78f).toInt()
+        scroll.post {
+            if (scroll.height > maxHeight) {
+                val lp = scroll.layoutParams
+                lp.height = maxHeight
+                scroll.layoutParams = lp
+            }
+        }
     }
 
     private fun openFreeFireGame() {
@@ -981,14 +1024,23 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (blockedDevice) return
         // If user just granted "Install unknown apps" permission, resume installing cleanly
         val apk = pendingInstallApk
         if (apk != null && apk.exists()) {
             if (packageManager.canRequestPackageInstalls()) {
                 pendingInstallApk = null
+                activeUpdateDialog?.dismiss()
+                activeUpdateDialog = null
                 updater.installApk(apk)
             }
         }
+    }
+
+    override fun onDestroy() {
+        activeUpdateDialog?.dismiss()
+        activeUpdateDialog = null
+        super.onDestroy()
     }
 
     private fun triggerUpdateCheck() {
@@ -997,6 +1049,7 @@ class SettingsActivity : AppCompatActivity() {
         updateStatusText = "Checking GitHub Releases…"
         render()
         updater.checkForUpdate { result ->
+            if (isFinishing || isDestroyed) return@checkForUpdate
             isCheckingUpdate = false
             when (result) {
                 is UpdateCheckResult.UpdateAvailable -> {
@@ -1026,11 +1079,13 @@ class SettingsActivity : AppCompatActivity() {
 
     private fun showUpdateDialog(release: UpdateRelease) {
         val cancelFlag = AtomicBoolean(false)
-        val dialog = Dialog(this).apply {
-            requestWindowFeature(Window.FEATURE_NO_TITLE)
-            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            window?.setGravity(Gravity.BOTTOM)
-            setOnCancelListener { cancelFlag.set(true) }
+        val dialog = Dialog(this)
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
+        dialog.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        dialog.window?.setGravity(Gravity.BOTTOM)
+        dialog.setOnDismissListener {
+            cancelFlag.set(true)
+            if (activeUpdateDialog === dialog) activeUpdateDialog = null
         }
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1162,29 +1217,35 @@ class SettingsActivity : AppCompatActivity() {
                 release = release,
                 cancelFlag = cancelFlag,
                 onProgress = { downloaded, total ->
-                    val pct = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else 0
-                    progressBar.progress = pct
-                    progressTv.text = if (total > 0L) {
-                        "Downloading ${AppUpdater.formatMb(downloaded)} / ${AppUpdater.formatMb(total)} ($pct%)"
-                    } else {
-                        "Downloading ${AppUpdater.formatMb(downloaded)}…"
+                    if (!isFinishing && !isDestroyed) {
+                        val pct = if (total > 0L) ((downloaded * 100L) / total).toInt().coerceIn(0, 100) else 0
+                        progressBar.progress = pct
+                        progressTv.text = if (total > 0L) {
+                            "Downloading ${AppUpdater.formatMb(downloaded)} / ${AppUpdater.formatMb(total)} ($pct%)"
+                        } else {
+                            "Downloading ${AppUpdater.formatMb(downloaded)}…"
+                        }
                     }
                 },
                 onComplete = { file ->
-                    progressBar.progress = 100
-                    progressTv.text = "Download complete — opening installer…"
-                    primaryBtn.isEnabled = true
-                    primaryBtn.alpha = 1f
-                    primaryBtn.text = "Install Now"
-                    secondaryBtn.text = "Close"
-                    launchInstall(file)
+                    if (!isFinishing && !isDestroyed) {
+                        progressBar.progress = 100
+                        progressTv.text = "Download complete — opening installer…"
+                        primaryBtn.isEnabled = true
+                        primaryBtn.alpha = 1f
+                        primaryBtn.text = "Install Now"
+                        secondaryBtn.text = "Close"
+                        launchInstall(file)
+                    }
                 },
                 onError = { err ->
-                    progressTv.text = err
-                    primaryBtn.isEnabled = true
-                    primaryBtn.alpha = 1f
-                    primaryBtn.text = "Retry"
-                    secondaryBtn.text = "Close"
+                    if (!isFinishing && !isDestroyed) {
+                        progressTv.text = err
+                        primaryBtn.isEnabled = true
+                        primaryBtn.alpha = 1f
+                        primaryBtn.text = "Retry"
+                        secondaryBtn.text = "Close"
+                    }
                 }
             )
         }
@@ -1205,6 +1266,7 @@ class SettingsActivity : AppCompatActivity() {
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.WRAP_CONTENT
         )
+        activeUpdateDialog = dialog
         dialog.show()
     }
 }

@@ -362,7 +362,7 @@ class AppDrawerSheet(context: Context) : FrameLayout(context) {
             val view = AppIconView(context)
             view.bind(
                 app = app,
-                icon = repository.getIcon(app),
+                icon = repository.getCachedIcon(app),
                 palette = p,
                 iconScalePercent = iconScale,
                 showLabel = true,
@@ -370,7 +370,7 @@ class AppDrawerSheet(context: Context) : FrameLayout(context) {
                 baseIconDp = 50f
             )
             if (view.iconView.drawable == null) {
-                repository.loadIconAsync(app) { view.updateIcon(it) }
+                repository.loadIconAsync(app) { view.updateIconFor(app, it) }
             }
             view.setOnClickListener {
                 hideKeyboard()
@@ -569,7 +569,9 @@ class AppDrawerSheet(context: Context) : FrameLayout(context) {
         searchInput.requestFocus()
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         postDelayed({
-            imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT)
+            if (isAttachedToWindow && visibility == VISIBLE) {
+                imm.showSoftInput(searchInput, InputMethodManager.SHOW_IMPLICIT)
+            }
         }, 120L)
     }
 
@@ -609,7 +611,7 @@ class AppDrawerSheet(context: Context) : FrameLayout(context) {
             val p = palette ?: return
             holder.iconView.bind(
                 app = app,
-                icon = repository.getIcon(app),
+                icon = repository.getCachedIcon(app),
                 palette = p,
                 iconScalePercent = iconScale,
                 showLabel = true,
@@ -617,7 +619,7 @@ class AppDrawerSheet(context: Context) : FrameLayout(context) {
                 baseIconDp = if (gridCols >= 5) 50f else 56f
             )
             if (holder.iconView.iconView.drawable == null) {
-                repository.loadIconAsync(app) { holder.iconView.updateIcon(it) }
+                repository.loadIconAsync(app) { holder.iconView.updateIconFor(app, it) }
             }
             holder.iconView.setOnClickListener {
                 hideKeyboard()

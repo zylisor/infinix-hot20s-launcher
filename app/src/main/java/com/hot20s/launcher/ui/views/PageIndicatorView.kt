@@ -26,12 +26,17 @@ class PageIndicatorView(context: Context) : View(context) {
     }
 
     fun setPageCount(count: Int) {
-        pageCount = count.coerceAtLeast(1)
+        val newCount = count.coerceAtLeast(1)
+        if (newCount == pageCount) return
+        pageCount = newCount
+        positionOffset = positionOffset.coerceIn(0f, (pageCount - 1).coerceAtLeast(0).toFloat())
         invalidate()
     }
 
     fun setScrollPosition(position: Float) {
-        positionOffset = position.coerceIn(0f, (pageCount - 1).coerceAtLeast(0).toFloat())
+        val clamped = position.coerceIn(0f, (pageCount - 1).coerceAtLeast(0).toFloat())
+        if (clamped == positionOffset) return
+        positionOffset = clamped
         invalidate()
     }
 

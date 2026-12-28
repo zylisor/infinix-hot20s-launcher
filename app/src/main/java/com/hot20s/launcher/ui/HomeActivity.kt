@@ -50,6 +50,7 @@ import com.hot20s.launcher.ui.views.HomePagerView
 import com.hot20s.launcher.ui.views.PageIndicatorView
 import com.hot20s.launcher.ui.views.SystemStatsWidgetView
 import java.util.UUID
+import java.util.concurrent.Executors
 import kotlin.math.abs
 
 class HomeActivity : AppCompatActivity() {
@@ -114,15 +115,17 @@ class HomeActivity : AppCompatActivity() {
     private var lastDropTarget: String? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val statsExecutor = Executors.newSingleThreadExecutor()
     private val statsRefreshRunnable = object : Runnable {
         override fun run() {
-            if (isResumedState && prefs.showStatsWidget) {
-                statsWidget?.updateStats(statsProvider.snapshot(), animate = true)
-            }
+            refreshStatsAsync(animate = true)
             mainHandler.postDelayed(this, 3000L)
         }
     }
     private var isResumedState = false
+    private var blockedDevice = false
+    private var lastBlurRadius = -1
+    private var lastParallaxFraction = -1f
     private var lastAutoUpdateAttemptMs = 0L
     private var freeFireLaunching = false
     private var pendingBoostFreedBytes = 0L
@@ -133,11 +136,7 @@ class HomeActivity : AppCompatActivity() {
                 Intent.ACTION_TIME_TICK,
                 Intent.ACTION_TIME_CHANGED,
                 Intent.ACTION_TIMEZONE_CHANGED -> clockWidget?.refreshTime()
-                Intent.ACTION_BATTERY_CHANGED -> {
-                    if (isResumedState && prefs.showStatsWidget) {
-                        statsWidget?.updateStats(statsProvider.snapshot(), animate = false)
-                    }
-                }
+                Intent.ACTION_BATTERY_CHANGED -> refreshStatsAsync(animate = false)
             }
         }
     }
@@ -156,6 +155,7 @@ class HomeActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!DeviceGuard.isAllowedDevice()) {
+            blockedDevice = true
             Toast.makeText(this, "Hot20S Launcher is only for the Infinix Hot 20S (Android 12)", Toast.LENGTH_LONG).show()
             finish()
             return
@@ -182,9 +182,10 @@ class HomeActivity : AppCompatActivity() {
         lastPrefToken = prefs.getChangeToken()
         lastLayoutRevision = prefs.layoutRevision
         repo.startListening {
-            refreshAllViews(preservePage = true)
+            if (!isFinishing && !isDestroyed) refreshAllViews(preservePage = true)
         }
         repo.reload { apps ->
+            if (isFinishing || isDestroyed) return@reload
             if (!prefs.isLayoutSeeded && apps.isNotEmpty()) {
                 prefs.seedDefaultLayout(apps)
             }
@@ -452,16 +453,13 @@ class HomeActivity : AppCompatActivity() {
         // Remove items whose apps were uninstalled or hidden
         val allApps = repo.getCachedApps()
         val validKeys = allApps.map { it.componentKey }.toSet()
-        homeItems = prefs.getHomeItems().filter {
+        val storedItems = prefs.getHomeItems()
+        val visibleItems = storedItems.filter {
             it.componentKey in validKeys && it.componentKey !in hidden
-        }.toMutableList()
+        }
         dockSlots = prefs.getDockApps(cols).map { key ->
             if (key != null && key in validKeys && key !in hidden) key else null
         }.toMutableList()
-
-        // Determine how many pages to render
-        val maxItemPage = homeItems.maxOfOrNull { it.page } ?: 0
-        val totalPages = (maxItemPage + 1).coerceAtLeast(1)
 
         // Reserve top rows on Page 0 for Clock + optional Stats widget
         val reservedRows = when {
@@ -470,15 +468,18 @@ class HomeActivity : AppCompatActivity() {
             else -> 2
         }
 
-        // Clamp page 0 items below reserved header if rows/stats changed
-        homeItems = homeItems.map { item ->
-            val clampedX = item.cellX.coerceIn(0, cols - 1)
-            val minY = if (item.page == 0) reservedRows else 0
-            val clampedY = item.cellY.coerceIn(minY, rows - 1)
-            item.copy(cellX = clampedX, cellY = clampedY)
-        }.toMutableList()
+        // Clamp items into the grid and move any overlapping item to the next free cell
+        homeItems = normalizeHomeItems(visibleItems, cols, rows, reservedRows).toMutableList()
+        if (allApps.isNotEmpty() && homeItems != storedItems) {
+            prefs.saveHomeItems(homeItems)
+        }
+
+        // Determine how many pages to render
+        val maxItemPage = homeItems.maxOfOrNull { it.page } ?: 0
+        val totalPages = (maxItemPage + 1).coerceAtLeast(1)
 
         // Rebuild pages
+        lastParallaxFraction = -1f
         pager.removeAllViews()
         pageViews.clear()
         for (p in 0 until totalPages) {
@@ -532,6 +533,50 @@ class HomeActivity : AppCompatActivity() {
             columns = cols,
             iconScalePercent = prefs.iconScalePercent
         )
+    }
+
+    /**
+     * Places every home item in a valid cell. If a grid change or header change makes two
+     * items share a cell, the later item moves to the next free cell on this or a later page.
+     */
+    private fun normalizeHomeItems(
+        items: List<HomeItem>,
+        cols: Int,
+        rows: Int,
+        reservedRows: Int
+    ): List<HomeItem> {
+        val occupied = HashSet<String>(items.size * 2)
+        val result = ArrayList<HomeItem>(items.size)
+        for (item in items) {
+            val startPage = item.page.coerceAtLeast(0)
+            val minY = if (startPage == 0) reservedRows.coerceIn(0, rows - 1) else 0
+            val x = item.cellX.coerceIn(0, cols - 1)
+            val y = item.cellY.coerceIn(minY, rows - 1)
+            if (occupied.add("$startPage:$x:$y")) {
+                result.add(
+                    if (x == item.cellX && y == item.cellY && startPage == item.page) item
+                    else item.copy(cellX = x, cellY = y)
+                )
+                continue
+            }
+            var page = startPage
+            var placed = false
+            while (!placed) {
+                val firstRow = if (page == 0) reservedRows.coerceIn(0, rows - 1) else 0
+                for (yy in firstRow until rows) {
+                    for (xx in 0 until cols) {
+                        if (occupied.add("$page:$xx:$yy")) {
+                            result.add(item.copy(page = page, cellX = xx, cellY = yy))
+                            placed = true
+                            break
+                        }
+                    }
+                    if (placed) break
+                }
+                if (!placed) page++
+            }
+        }
+        return result
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
@@ -996,11 +1041,14 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun updateBlurForProgress(progress: Float) {
-        if (prefs.glassBlurEnabled && progress > 0.01f) {
-            DisplayUtils.applyWindowBlur(this, (DisplayUtils.dp(this, 24f) * progress).toInt())
+        val target = if (prefs.glassBlurEnabled && progress > 0.01f) {
+            (DisplayUtils.dp(this, 24f) * progress).toInt()
         } else {
-            DisplayUtils.applyWindowBlur(this, 0)
+            0
         }
+        if (target == lastBlurRadius) return
+        lastBlurRadius = target
+        DisplayUtils.applyWindowBlur(this, target)
     }
 
     private fun animateDrawerTo(target: Float, onEnd: (() -> Unit)? = null) {
@@ -1029,10 +1077,24 @@ class HomeActivity : AppCompatActivity() {
         val count = pager.pageCount
         if (count <= 1) return
         val fraction = (pagePos / (count - 1)).coerceIn(0f, 1f)
+        if (abs(fraction - lastParallaxFraction) < 0.002f) return
         val token = rootFrame.windowToken ?: return
+        lastParallaxFraction = fraction
         try {
             wallpaperManager.setWallpaperOffsets(token, fraction, 0.5f)
         } catch (_: Exception) {
+        }
+    }
+
+    private fun refreshStatsAsync(animate: Boolean) {
+        if (!isResumedState || !prefs.showStatsWidget) return
+        statsExecutor.execute {
+            val snap = statsProvider.snapshot()
+            mainHandler.post {
+                if (isResumedState && !isFinishing && !isDestroyed && prefs.showStatsWidget) {
+                    statsWidget?.updateStats(snap, animate = animate)
+                }
+            }
         }
     }
 
@@ -1130,6 +1192,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (blockedDevice) return
         if (intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
             if (isDrawerOpen || drawerProgress > 0f) {
                 animateDrawerTo(0f)
@@ -1141,6 +1204,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (blockedDevice) return
         isResumedState = true
         restoreLauncherPriority()
         if (freeFireLaunching) {
@@ -1159,6 +1223,10 @@ class HomeActivity : AppCompatActivity() {
         repo.setRefreshPaused(false)
         registerWallpaperListener()
         DisplayUtils.preferHighestRefreshRate(this)
+        lastBlurRadius = -1
+        updateBlurForProgress(drawerProgress)
+        lastParallaxFraction = -1f
+        updateWallpaperParallax(pager.currentPage.toFloat())
 
         val currentRev = prefs.layoutRevision
         val layoutReset = currentRev != lastLayoutRevision
@@ -1214,6 +1282,7 @@ class HomeActivity : AppCompatActivity() {
         if (now - lastAutoUpdateAttemptMs < 10L * 60L * 1000L) return
         lastAutoUpdateAttemptMs = now
         updater.checkForUpdate { result ->
+            if (isFinishing || isDestroyed) return@checkForUpdate
             when (result) {
                 is UpdateCheckResult.UpdateAvailable -> {
                     prefs.lastUpdateCheckMs = now
@@ -1233,6 +1302,10 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        if (blockedDevice) {
+            super.onPause()
+            return
+        }
         isResumedState = false
         if (freeFireLaunching) lowerLauncherPriority()
         repo.setRefreshPaused(true)
@@ -1249,14 +1322,19 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (blockedDevice) return
         // Android resets the main thread priority when the activity stops, so apply it again.
         if (freeFireLaunching) lowerLauncherPriority()
     }
 
     override fun onDestroy() {
-        drawerAnimator?.cancel()
-        unregisterWallpaperListener()
-        repo.stopListening()
+        mainHandler.removeCallbacksAndMessages(null)
+        statsExecutor.shutdownNow()
+        if (!blockedDevice) {
+            drawerAnimator?.cancel()
+            unregisterWallpaperListener()
+            repo.stopListening()
+        }
         super.onDestroy()
     }
 }

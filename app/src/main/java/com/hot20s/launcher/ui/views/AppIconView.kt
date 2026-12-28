@@ -86,6 +86,13 @@ class AppIconView(context: Context) : LinearLayout(context) {
         iconView.setImageDrawable(icon)
     }
 
+    /** Updates the icon only if this view is still bound to the same app (safe for recycled views). */
+    fun updateIconFor(app: AppEntry, icon: Drawable?) {
+        if (entry?.componentKey == app.componentKey) {
+            iconView.setImageDrawable(icon)
+        }
+    }
+
     fun animatePress(pressed: Boolean) {
         val target = if (pressed) 0.89f else 1f
         animate()
