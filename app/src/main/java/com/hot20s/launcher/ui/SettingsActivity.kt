@@ -73,6 +73,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DisplayUtils.lockPortraitIfSupported(this)
         prefs = LauncherPrefs(this)
         repo = AppRepository(this)
         updater = AppUpdater(this)

@@ -71,6 +71,9 @@ class LauncherPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_LAYOUT_SEEDED, false)
         set(value) = prefs.edit().putBoolean(KEY_LAYOUT_SEEDED, value).apply()
 
+    val layoutRevision: Int
+        get() = prefs.getInt(KEY_LAYOUT_REVISION, 0)
+
     var hiddenApps: Set<String>
         get() = prefs.getStringSet(KEY_HIDDEN_APPS, emptySet())?.toSet() ?: emptySet()
         set(value) = prefs.edit().putStringSet(KEY_HIDDEN_APPS, value).apply()
@@ -185,7 +188,8 @@ class LauncherPrefs(context: Context) {
         showSearchPill,
         glassBlurEnabled,
         hiddenApps.hashCode(),
-        isLayoutSeeded
+        isLayoutSeeded,
+        layoutRevision
     ).joinToString("|")
 
     /**
@@ -300,6 +304,7 @@ class LauncherPrefs(context: Context) {
             .remove(KEY_HOME_ITEMS)
             .remove(KEY_DOCK_APPS)
             .putBoolean(KEY_LAYOUT_SEEDED, false)
+            .putInt(KEY_LAYOUT_REVISION, layoutRevision + 1)
             .apply()
     }
 
@@ -323,5 +328,6 @@ class LauncherPrefs(context: Context) {
         private const val KEY_HOME_ITEMS = "home_items"
         private const val KEY_DOCK_APPS = "dock_apps"
         private const val KEY_LAYOUT_SEEDED = "layout_seeded"
+        private const val KEY_LAYOUT_REVISION = "layout_revision"
     }
 }

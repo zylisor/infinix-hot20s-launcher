@@ -40,7 +40,6 @@
             android:launchMode="singleTask"
             android:resizeableActivity="false"
             android:resumeWhilePausing="true"
-            android:screenOrientation="portrait"
             android:stateNotNeeded="true"
             android:theme="@style/Theme.Hot20SLauncher.Home"
             android:windowSoftInputMode="adjustNothing">
@@ -57,7 +56,6 @@
             android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize|uiMode"
             android:exported="false"
             android:label="@string/settings_title"
-            android:screenOrientation="portrait"
             android:theme="@style/Theme.Hot20SLauncher.Settings" />
 
         <provider

@@ -2,6 +2,7 @@ package com.hot20s.launcher.ui
 
 import android.app.Activity
 import android.content.Context
+import android.content.pm.ActivityInfo
 import android.os.Build
 import android.util.TypedValue
 import android.view.WindowManager
@@ -82,6 +83,16 @@ object DisplayUtils {
                 activity.window.setBackgroundBlurRadius(target)
             } catch (_: Exception) {
             }
+        }
+    }
+
+    /**
+     * Avoids IllegalStateException ("Only fullscreen opaque activities can request
+     * orientation") on Android 8.0 / 8.1 when using translucent wallpaper themes.
+     */
+    fun lockPortraitIfSupported(activity: Activity) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         }
     }
 }

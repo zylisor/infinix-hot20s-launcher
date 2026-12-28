@@ -1,6 +1,7 @@
 package com.hot20s.launcher.ui.views
 
 import android.content.Context
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.ViewConfiguration
@@ -16,10 +17,11 @@ class HomePagerView(context: Context) : ViewGroup(context) {
 
     var onScrollProgress: ((Float) -> Unit)? = null
     var onPageChanged: ((Int) -> Unit)? = null
-    var onSwipeUpGesture: ((rawDeltaY: Float) -> Unit)? = null
+    var onEmptyLongPress: (() -> Unit)? = null
 
     private val scroller = OverScroller(context, DecelerateInterpolator(1.8f))
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val longPressTimeout = ViewConfiguration.getLongPressTimeout().toLong()
     private val minFlingVelocity = ViewConfiguration.get(context).scaledMinimumFlingVelocity
     private val maxFlingVelocity = ViewConfiguration.get(context).scaledMaximumFlingVelocity
     private var velocityTracker: VelocityTracker? = null
@@ -27,9 +29,25 @@ class HomePagerView(context: Context) : ViewGroup(context) {
     private var downX = 0f
     private var downY = 0f
     private var lastX = 0f
+    private var lastLayoutWidth = 0
     private var isDraggingH = false
+    private var longPressPending = false
+    private var longPressTriggered = false
+
+    private val longPressRunnable = Runnable {
+        if (longPressPending && !isDraggingH && !pagingLocked && isShown && hasWindowFocus()) {
+            longPressPending = false
+            longPressTriggered = true
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            onEmptyLongPress?.invoke()
+        }
+    }
 
     var pagingLocked: Boolean = false
+        set(value) {
+            field = value
+            if (value) cancelEmptyLongPress()
+        }
 
     init {
         clipChildren = false
@@ -56,6 +74,18 @@ class HomePagerView(context: Context) : ViewGroup(context) {
         if (changed) onPageChanged?.invoke(target)
     }
 
+    private fun scheduleLongPress() {
+        cancelEmptyLongPress()
+        longPressTriggered = false
+        longPressPending = true
+        postDelayed(longPressRunnable, longPressTimeout)
+    }
+
+    private fun cancelEmptyLongPress() {
+        longPressPending = false
+        removeCallbacks(longPressRunnable)
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
@@ -77,6 +107,10 @@ class HomePagerView(context: Context) : ViewGroup(context) {
         if (childCount > 0) {
             val clamped = currentPage.coerceIn(0, childCount - 1)
             currentPage = clamped
+            if (w != lastLayoutWidth) {
+                lastLayoutWidth = w
+                scroller.abortAnimation()
+            }
             if (scroller.isFinished) {
                 scrollTo(clamped * w, 0)
                 notifyScrollProgress()
@@ -92,12 +126,16 @@ class HomePagerView(context: Context) : ViewGroup(context) {
                 downY = ev.y
                 lastX = ev.x
                 isDraggingH = false
+                longPressTriggered = false
                 if (!scroller.isFinished) {
                     scroller.abortAnimation()
                     isDraggingH = true
                 }
                 velocityTracker?.recycle()
                 velocityTracker = VelocityTracker.obtain().apply { addMovement(ev) }
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                cancelEmptyLongPress()
             }
             MotionEvent.ACTION_MOVE -> {
                 velocityTracker?.addMovement(ev)
@@ -120,18 +158,36 @@ class HomePagerView(context: Context) : ViewGroup(context) {
     }
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
-        if (pagingLocked || childCount == 0) return false
-        if (velocityTracker == null) velocityTracker = VelocityTracker.obtain()
-        velocityTracker?.addMovement(ev)
+        if (pagingLocked || childCount == 0) {
+            cancelEmptyLongPress()
+            return false
+        }
+        if (childCount > 1) {
+            if (velocityTracker == null) velocityTracker = VelocityTracker.obtain()
+            velocityTracker?.addMovement(ev)
+        }
 
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downX = ev.x
+                downY = ev.y
                 lastX = ev.x
-                scroller.abortAnimation()
+                if (childCount > 1) scroller.abortAnimation()
+                if (!isDraggingH && onEmptyLongPress != null) {
+                    scheduleLongPress()
+                    return true
+                }
+                return childCount > 1
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                cancelEmptyLongPress()
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
+                if (abs(ev.x - downX) > touchSlop || abs(ev.y - downY) > touchSlop) {
+                    cancelEmptyLongPress()
+                }
+                if (childCount <= 1 || longPressTriggered) return true
                 val dx = lastX - ev.x
                 lastX = ev.x
                 val maxScroll = (childCount - 1) * width
@@ -146,18 +202,27 @@ class HomePagerView(context: Context) : ViewGroup(context) {
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                val vt = velocityTracker
-                vt?.computeCurrentVelocity(1000, maxFlingVelocity.toFloat())
-                val vx = vt?.xVelocity ?: 0f
-                val target = when {
-                    vx < -minFlingVelocity * 4f -> currentPage + 1
-                    vx > minFlingVelocity * 4f -> currentPage - 1
-                    width > 0 -> ((scrollX + width * 0.5f) / width).toInt()
-                    else -> currentPage
+                cancelEmptyLongPress()
+                val wasLongPress = longPressTriggered
+                longPressTriggered = false
+                if (!wasLongPress && childCount > 1) {
+                    if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                        val vt = velocityTracker
+                        vt?.computeCurrentVelocity(1000, maxFlingVelocity.toFloat())
+                        val vx = vt?.xVelocity ?: 0f
+                        val target = when {
+                            vx < -minFlingVelocity * 4f -> currentPage + 1
+                            vx > minFlingVelocity * 4f -> currentPage - 1
+                            width > 0 -> ((scrollX + width * 0.5f) / width).toInt()
+                            else -> currentPage
+                        }
+                        snapToPage(target, true)
+                    } else if (scrollX != currentPage * width) {
+                        snapToPage(currentPage, true)
+                    }
                 }
-                snapToPage(target, true)
                 isDraggingH = false
-                vt?.recycle()
+                velocityTracker?.recycle()
                 velocityTracker = null
                 return true
             }
@@ -171,6 +236,13 @@ class HomePagerView(context: Context) : ViewGroup(context) {
             notifyScrollProgress()
             postInvalidateOnAnimation()
         }
+    }
+
+    override fun onDetachedFromWindow() {
+        cancelEmptyLongPress()
+        velocityTracker?.recycle()
+        velocityTracker = null
+        super.onDetachedFromWindow()
     }
 
     private fun notifyScrollProgress() {

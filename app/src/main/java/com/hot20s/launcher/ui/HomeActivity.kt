@@ -76,6 +76,7 @@ class HomeActivity : AppCompatActivity() {
     private var homeItems: MutableList<HomeItem> = mutableListOf()
     private var dockSlots: MutableList<String?> = mutableListOf()
     private var lastPrefToken: String = ""
+    private var lastLayoutRevision: Int = 0
 
     private var statusBarInset = 0
     private var navBarInset = 0
@@ -92,13 +93,20 @@ class HomeActivity : AppCompatActivity() {
     private var gestureActive = false
     private var gestureMode = GestureMode.NONE
     private var velocityTracker: VelocityTracker? = null
-    private var drawerStartProgress = 0f
 
     // Drag & drop state
     private var armedDrag: DragPayload? = null
     private var isDraggingIcon = false
+    private var lastDownRawX = 0f
+    private var lastDownRawY = 0f
+    private var lastDownPointerId = MotionEvent.INVALID_POINTER_ID
+    private var dragPointerId = MotionEvent.INVALID_POINTER_ID
     private var dragDownX = 0f
     private var dragDownY = 0f
+    private var lastDragRawX = 0f
+    private var lastDragRawY = 0f
+    private var dragOffsetX = 0f
+    private var dragOffsetY = 0f
     private var lastEdgeFlipTime = 0L
     private var lastDropTarget: String? = null
 
@@ -141,6 +149,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        DisplayUtils.lockPortraitIfSupported(this)
         prefs = LauncherPrefs(this)
         repo = AppRepository(this)
         updater = AppUpdater(this)
@@ -160,6 +169,7 @@ class HomeActivity : AppCompatActivity() {
         registerWallpaperListener()
 
         lastPrefToken = prefs.getChangeToken()
+        lastLayoutRevision = prefs.layoutRevision
         repo.startListening {
             refreshAllViews(preservePage = true)
         }
@@ -207,6 +217,11 @@ class HomeActivity : AppCompatActivity() {
             }
             onPageChanged = {
                 // no-op; indicator tracks continuously
+            }
+            onEmptyLongPress = {
+                if (!isDrawerOpen && !isDraggingIcon && armedDrag == null) {
+                    showWallpaperMenu()
+                }
             }
         }
         homeContent.addView(pager, LinearLayout.LayoutParams(
@@ -501,48 +516,70 @@ class HomeActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (armedDrag != null) cancelActiveDrag()
+            lastDownRawX = ev.rawX
+            lastDownRawY = ev.rawY
+            lastDownPointerId = ev.getPointerId(0)
+        }
+
         // 1. Active long-press drag / menu logic runs first
         val drag = armedDrag
         if (drag != null) {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_MOVE -> {
-                    val dist = abs(ev.rawX - dragDownX) + abs(ev.rawY - dragDownY)
+                    val idx = ev.findPointerIndex(dragPointerId)
+                    if (idx < 0) return true
+                    val curRawX = ev.getX(idx) + (ev.rawX - ev.x)
+                    val curRawY = ev.getY(idx) + (ev.rawY - ev.y)
+                    lastDragRawX = curRawX
+                    lastDragRawY = curRawY
+                    val dist = abs(curRawX - dragDownX) + abs(curRawY - dragDownY)
                     if (!isDraggingIcon && dist > touchSlop * 1.4f) {
-                        startDraggingOverlay(drag, ev.rawX, ev.rawY)
+                        startDraggingOverlay(drag, curRawX, curRawY)
                     }
                     if (isDraggingIcon) {
-                        updateDraggingOverlay(ev.rawX, ev.rawY)
-                        return true
+                        updateDraggingOverlay(curRawX, curRawY)
                     }
                 }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (isDraggingIcon) {
-                        finishDraggingOverlay(drag, ev.rawX, ev.rawY)
-                    } else {
-                        drag.sourceView.alpha = 1f
-                        drag.sourceView.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
-                        if (ev.actionMasked == MotionEvent.ACTION_UP) {
+                MotionEvent.ACTION_POINTER_UP -> {
+                    if (ev.getPointerId(ev.actionIndex) == dragPointerId) {
+                        if (isDraggingIcon) {
+                            finishDraggingOverlay(drag, lastDragRawX, lastDragRawY)
+                        } else {
+                            restoreDraggedSource(drag)
                             showAppActionMenu(drag.app, drag.fromHomeItem, drag.fromDockSlot)
                         }
+                        clearDragState()
                     }
-                    armedDrag = null
-                    isDraggingIcon = false
-                    pager.pagingLocked = false
-                    return true
+                }
+                MotionEvent.ACTION_UP -> {
+                    val idx = ev.findPointerIndex(dragPointerId)
+                    val endRawX = if (idx >= 0) ev.getX(idx) + (ev.rawX - ev.x) else lastDragRawX
+                    val endRawY = if (idx >= 0) ev.getY(idx) + (ev.rawY - ev.y) else lastDragRawY
+                    if (isDraggingIcon) {
+                        finishDraggingOverlay(drag, endRawX, endRawY)
+                    } else {
+                        restoreDraggedSource(drag)
+                        showAppActionMenu(drag.app, drag.fromHomeItem, drag.fromDockSlot)
+                    }
+                    clearDragState()
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    cancelActiveDrag()
                 }
             }
             return true
         }
 
         // 2. Vertical swipe gestures on home screen (swipe up -> App Drawer, swipe down -> Notifications)
-        if (!isDrawerOpen && drawerProgress == 0f) {
+        if (!isDrawerOpen && (drawerProgress == 0f || gestureMode == GestureMode.DRAWER_UP)) {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     gestureDownX = ev.rawX
                     gestureDownY = ev.rawY
                     gestureActive = true
                     gestureMode = GestureMode.NONE
-                    drawerStartProgress = drawerProgress
                     velocityTracker?.recycle()
                     velocityTracker = VelocityTracker.obtain().apply { addMovement(ev) }
                 }
@@ -552,14 +589,16 @@ class HomeActivity : AppCompatActivity() {
                         val dx = ev.rawX - gestureDownX
                         val dy = ev.rawY - gestureDownY
                         if (gestureMode == GestureMode.NONE && abs(dy) > touchSlop * 1.2f && abs(dy) > abs(dx) * 1.35f) {
+                            val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                            super.dispatchTouchEvent(cancel)
+                            cancel.recycle()
                             if (dy < 0f) {
                                 gestureMode = GestureMode.DRAWER_UP
-                                val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
-                                super.dispatchTouchEvent(cancel)
-                                cancel.recycle()
                             } else {
                                 gestureMode = GestureMode.SHADE_DOWN
                                 gestureActive = false
+                                velocityTracker?.recycle()
+                                velocityTracker = null
                                 expandNotificationShade()
                                 return true
                             }
@@ -596,16 +635,42 @@ class HomeActivity : AppCompatActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    private fun restoreDraggedSource(drag: DragPayload) {
+        drag.sourceView.alpha = 1f
+        drag.sourceView.animate().scaleX(1f).scaleY(1f).setDuration(140L).start()
+    }
+
+    private fun clearDragState() {
+        armedDrag = null
+        isDraggingIcon = false
+        dragPointerId = MotionEvent.INVALID_POINTER_ID
+        pager.pagingLocked = false
+    }
+
+    private fun cancelActiveDrag() {
+        val drag = armedDrag ?: return
+        dragOverlay.visibility = View.GONE
+        pageViews.forEach { it.clearDropHighlight() }
+        dockView.clearDropHighlight()
+        lastDropTarget = null
+        restoreDraggedSource(drag)
+        clearDragState()
+    }
+
     private fun beginArmedDrag(payload: DragPayload) {
         if (isDrawerOpen) return
         armedDrag = payload
         isDraggingIcon = false
+        dragPointerId = lastDownPointerId
         pager.pagingLocked = true
-        // Capture current finger coordinates via the view's center as fallback until next move
+        dragDownX = lastDownRawX
+        dragDownY = lastDownRawY
+        lastDragRawX = lastDownRawX
+        lastDragRawY = lastDownRawY
         val loc = IntArray(2)
         payload.sourceView.getLocationOnScreen(loc)
-        dragDownX = loc[0] + payload.sourceView.width / 2f
-        dragDownY = loc[1] + payload.sourceView.height / 2f
+        dragOffsetX = (loc[0] + (payload.sourceView.width * payload.sourceView.scaleX) / 2f) - dragDownX
+        dragOffsetY = (loc[1] + (payload.sourceView.height * payload.sourceView.scaleY) / 2f) - dragDownY
         payload.sourceView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         payload.sourceView.animate().scaleX(1.08f).scaleY(1.08f).setDuration(110L).start()
     }
@@ -617,17 +682,17 @@ class HomeActivity : AppCompatActivity() {
         dragOverlay.layoutParams = FrameLayout.LayoutParams(size, size)
         dragOverlay.setImageDrawable(repo.getIcon(payload.app))
         dragOverlay.visibility = View.VISIBLE
-        dragOverlay.x = rawX - size / 2f
-        dragOverlay.y = rawY - size / 2f
+        dragOverlay.x = rawX + dragOffsetX - size / 2f
+        dragOverlay.y = rawY + dragOffsetY - size / 2f
         dragOverlay.scaleX = 1.14f
         dragOverlay.scaleY = 1.14f
         dragOverlay.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
     }
 
     private fun updateDraggingOverlay(rawX: Float, rawY: Float) {
-        val size = dragOverlay.width.coerceAtLeast(1)
-        dragOverlay.x = rawX - size / 2f
-        dragOverlay.y = rawY - size / 2f
+        val size = if (dragOverlay.width > 0) dragOverlay.width else dragOverlay.layoutParams.width.coerceAtLeast(1)
+        dragOverlay.x = rawX + dragOffsetX - size / 2f
+        dragOverlay.y = rawY + dragOffsetY - size / 2f
 
         val curPage = pageViews.getOrNull(pager.currentPage)
         val dockSlot = dockView.getSlotIndexAtScreenPoint(rawX, rawY)
@@ -879,6 +944,8 @@ class HomeActivity : AppCompatActivity() {
                 prefs.seedDefaultLayout(repo.getCachedApps())
                 homeItems = prefs.getHomeItems()
                 dockSlots = prefs.getDockApps(prefs.gridColumns)
+                lastPrefToken = prefs.getChangeToken()
+                lastLayoutRevision = prefs.layoutRevision
                 refreshAllViews(preservePage = false)
                 Toast.makeText(this, "Home layout reset", Toast.LENGTH_SHORT).show()
             }
@@ -1013,14 +1080,20 @@ class HomeActivity : AppCompatActivity() {
         isResumedState = true
         DisplayUtils.preferHighestRefreshRate(this)
 
+        val currentRev = prefs.layoutRevision
+        val layoutReset = currentRev != lastLayoutRevision
+        if (!prefs.isLayoutSeeded && repo.getCachedApps().isNotEmpty()) {
+            prefs.seedDefaultLayout(repo.getCachedApps())
+        }
         val currentToken = prefs.getChangeToken()
         val newPalette = ThemeEngine.compute(this, prefs.themeMode)
-        if (currentToken != lastPrefToken || newPalette != palette) {
+        if (currentToken != lastPrefToken || layoutReset || newPalette != palette) {
             lastPrefToken = currentToken
+            lastLayoutRevision = currentRev
             palette = newPalette
             DisplayUtils.configureEdgeToEdge(this, palette.lightSystemBars)
             applyThemeToChrome()
-            refreshAllViews(preservePage = true)
+            refreshAllViews(preservePage = !layoutReset)
         } else {
             // Still refresh recent apps strip in drawer on return from an app
             val hidden = prefs.hiddenApps
@@ -1082,6 +1155,7 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onPause() {
         isResumedState = false
+        cancelActiveDrag()
         clockWidget?.stopTicking()
         mainHandler.removeCallbacks(statsRefreshRunnable)
         try {
