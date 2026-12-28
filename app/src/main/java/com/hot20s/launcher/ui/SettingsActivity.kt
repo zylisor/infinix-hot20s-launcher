@@ -303,6 +303,12 @@ class SettingsActivity : AppCompatActivity() {
             title = "Free Fire Battery Setting",
             subtitle = "Open Free Fire app info, then tap Battery and choose Unrestricted"
         ) { openFreeFireBatterySetting() })
+        smoothCard.addView(divider())
+        smoothCard.addView(navRow(
+            iconRes = R.drawable.ic_bolt,
+            title = "Free Fire In-Game Settings",
+            subtitle = "Steps to set FPS to High and graphics to Smooth"
+        ) { showFreeFireGuideDialog() })
         smoothCard.addView(TextView(this).apply {
             text = "Note: Android does not let a normal app lock the screen refresh rate. Set 120Hz in the display setting above, and the Free Fire boost will keep asking for the highest rate."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -833,6 +839,119 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "Tap Battery and choose Unrestricted", Toast.LENGTH_LONG).show()
         } catch (_: Exception) {
             Toast.makeText(this, "Unable to open Free Fire settings", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun showFreeFireGuideDialog() {
+        val dialog = Dialog(this).apply {
+            requestWindowFeature(Window.FEATURE_NO_TITLE)
+            window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            window?.setGravity(Gravity.BOTTOM)
+        }
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = ThemeEngine.glassDrawable(
+                palette.glassFillStrong,
+                palette.glassBorder,
+                DisplayUtils.dpF(this@SettingsActivity, 28f),
+                DisplayUtils.dp(this@SettingsActivity, 1f)
+            )
+            setPadding(
+                DisplayUtils.dp(this@SettingsActivity, 20f),
+                DisplayUtils.dp(this@SettingsActivity, 20f),
+                DisplayUtils.dp(this@SettingsActivity, 20f),
+                DisplayUtils.dp(this@SettingsActivity, 18f)
+            )
+        }
+        card.addView(TextView(this).apply {
+            text = "Free Fire Settings for Smooth Play"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.textPrimary)
+        })
+        card.addView(TextView(this).apply {
+            text = "1. Open Free Fire.\n2. Tap the gear icon at the top right.\n3. Tap Settings.\n4. Open the Graphics tab.\n5. Set Graphics to Smooth.\n6. Set FPS to High.\n7. Tap Confirm and restart the game."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setTextColor(palette.textSecondary)
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 10f), 0, DisplayUtils.dp(this@SettingsActivity, 8f))
+        })
+        card.addView(TextView(this).apply {
+            text = "Smooth graphics and High FPS give the fastest touch response."
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+            setTextColor(palette.textSecondary)
+            setPadding(0, 0, 0, DisplayUtils.dp(this@SettingsActivity, 8f))
+        })
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 10f), 0, 0)
+        }
+        val closeBtn = TextView(this).apply {
+            text = "Close"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(palette.textPrimary)
+            background = ThemeEngine.glassDrawable(
+                palette.glassFill,
+                palette.glassBorder,
+                DisplayUtils.dpF(this@SettingsActivity, 18f),
+                DisplayUtils.dp(this@SettingsActivity, 1f)
+            )
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 12f), 0, DisplayUtils.dp(this@SettingsActivity, 12f))
+            setOnClickListener { dialog.dismiss() }
+        }
+        val openBtn = TextView(this).apply {
+            text = "Open Free Fire"
+            gravity = Gravity.CENTER
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.textOnAccent)
+            background = ThemeEngine.glassDrawable(
+                palette.accent,
+                palette.accent,
+                DisplayUtils.dpF(this@SettingsActivity, 18f),
+                0
+            )
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 12f), 0, DisplayUtils.dp(this@SettingsActivity, 12f))
+            setOnClickListener {
+                dialog.dismiss()
+                openFreeFireGame()
+            }
+        }
+        btnRow.addView(closeBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        btnRow.addView(openBtn, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.5f).apply {
+            leftMargin = DisplayUtils.dp(this@SettingsActivity, 10f)
+        })
+        card.addView(btnRow)
+
+        val wrap = LinearLayout(this).apply {
+            val m = DisplayUtils.dp(this@SettingsActivity, 14f)
+            setPadding(m, m, m, DisplayUtils.dp(this@SettingsActivity, 24f))
+            addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        dialog.setContentView(wrap)
+        dialog.window?.setLayout(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.WRAP_CONTENT
+        )
+        dialog.show()
+    }
+
+    private fun openFreeFireGame() {
+        val pkg = findFreeFirePackage()
+        if (pkg == null) {
+            Toast.makeText(this, "Free Fire is not installed", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val launch = packageManager.getLaunchIntentForPackage(pkg)
+        if (launch == null) {
+            Toast.makeText(this, "Unable to open Free Fire", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            startActivity(launch)
+        } catch (_: Exception) {
+            Toast.makeText(this, "Unable to open Free Fire", Toast.LENGTH_SHORT).show()
         }
     }
 
