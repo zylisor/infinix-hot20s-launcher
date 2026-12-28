@@ -15,6 +15,7 @@ import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
@@ -45,6 +46,8 @@ class AppRepository(context: Context) {
 
     private var callback: LauncherApps.Callback? = null
     private var onChangedListener: (() -> Unit)? = null
+    private var refreshPaused = false
+    private var pendingRefresh = false
 
     fun startListening(onChanged: () -> Unit) {
         onChangedListener = onChanged
@@ -72,9 +75,27 @@ class AppRepository(context: Context) {
         }
         callback = null
         onChangedListener = null
+        refreshPaused = false
+        pendingRefresh = false
+    }
+
+    /**
+     * Stops package-change refreshes while the launcher is not visible, so
+     * background app updates do not use CPU or RAM while a game is running.
+     */
+    fun setRefreshPaused(paused: Boolean) {
+        refreshPaused = paused
+        if (!paused && pendingRefresh) {
+            pendingRefresh = false
+            notifyRefresh()
+        }
     }
 
     private fun notifyRefresh() {
+        if (refreshPaused) {
+            pendingRefresh = true
+            return
+        }
         iconCache.evictAll()
         reload {
             onChangedListener?.invoke()
@@ -224,10 +245,10 @@ class AppRepository(context: Context) {
         }
     }
 
-    fun launchApp(entry: AppEntry, prefs: LauncherPrefs? = null) {
+    fun launchApp(entry: AppEntry, prefs: LauncherPrefs? = null, options: Bundle? = null) {
         try {
             prefs?.recordLaunch(entry.componentKey)
-            launcherApps.startMainActivity(entry.componentName, entry.userHandle, null, null)
+            launcherApps.startMainActivity(entry.componentName, entry.userHandle, null, options)
         } catch (_: Exception) {
             try {
                 val intent = Intent(Intent.ACTION_MAIN).apply {

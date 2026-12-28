@@ -6,7 +6,7 @@ A lightweight, native Kotlin Android home launcher crafted for the **Infinix Hot
 
 Grab the latest signed APK from [**Releases**](https://github.com/zylisor/infinix-hot20s-launcher/releases/latest).
 
-1. Download `Hot20SLauncher-v1.0.2.apk` on your phone.
+1. Download `Hot20SLauncher-v1.0.3.apk` on your phone.
 2. Tap the downloaded APK and allow **Install unknown apps** if prompted.
 3. Open **Hot20S Launcher**, tap the settings gear in the search bar, and select **Set as Default Home App** (or via XOS: *Settings → Apps & notifications → Default apps → Home app*).
 
@@ -20,6 +20,7 @@ Grab the latest signed APK from [**Releases**](https://github.com/zylisor/infini
 - **App & Wallpaper Menus**: Long-press any icon for dynamic shortcuts, Add/Remove Home, App Info, Hide, or Uninstall. Long-press empty wallpaper for Settings, Wallpaper picker, Refresh, or Reset Layout.
 - **In-Launcher Settings**: Live mini preview card, theme/blur toggles, clock style, stats widget toggle, grid columns (`4`/`5`), home rows (`4`/`5`/`6`), icon scale (`80%`–`120%`), label & search pill toggles, and hidden apps manager.
 - **120Hz Aware & Edge-to-Edge**: Requests the display's highest refresh rate matching the current resolution and handles punch-hole cutouts and gesture navigation insets cleanly.
+- **Free Fire Priority Boost**: Free Fire (and Free Fire MAX) gets top priority. Before the game starts, the launcher clears background apps to free RAM and CPU, and skips the open animation. The launcher also stops all background work (widgets, package refresh, wallpaper listener) while another app or game is in front. Toggle it in Settings → Game Boost, or use **Boost now**.
 - **Built-in GitHub Releases Updater**: Checks `zylisor/infinix-hot20s-launcher` Releases (manually or once every 24h), shows a subtle dot on the Settings gear when a new version is out, downloads the APK with live progress, and hands it straight to Android's package installer via `FileProvider`.
 
 ## Publishing Future Updates

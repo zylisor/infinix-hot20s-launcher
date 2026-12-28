@@ -2,6 +2,7 @@ package com.hot20s.launcher.ui
 
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.app.ActivityOptions
 import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.content.BroadcastReceiver
@@ -34,6 +35,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.hot20s.launcher.data.AppRepository
 import com.hot20s.launcher.data.AppUpdater
+import com.hot20s.launcher.data.GameBooster
 import com.hot20s.launcher.data.LauncherPrefs
 import com.hot20s.launcher.data.SystemStatsProvider
 import com.hot20s.launcher.data.UpdateCheckResult
@@ -56,6 +58,7 @@ class HomeActivity : AppCompatActivity() {
     private lateinit var repo: AppRepository
     private lateinit var updater: AppUpdater
     private lateinit var statsProvider: SystemStatsProvider
+    private lateinit var gameBooster: GameBooster
     private lateinit var wallpaperManager: WallpaperManager
     private lateinit var palette: LauncherPalette
 
@@ -155,6 +158,7 @@ class HomeActivity : AppCompatActivity() {
         repo = AppRepository(this)
         updater = AppUpdater(this)
         statsProvider = SystemStatsProvider(this)
+        gameBooster = GameBooster(this)
         wallpaperManager = WallpaperManager.getInstance(this)
         touchSlop = ViewConfiguration.get(this).scaledTouchSlop
         palette = ThemeEngine.compute(this, prefs.themeMode)
@@ -167,7 +171,6 @@ class HomeActivity : AppCompatActivity() {
         applyThemeToChrome()
         setupInsets()
         setupBackNavigation()
-        registerWallpaperListener()
 
         lastPrefToken = prefs.getChangeToken()
         lastLayoutRevision = prefs.layoutRevision
@@ -360,6 +363,18 @@ class HomeActivity : AppCompatActivity() {
             } catch (_: Exception) {
             }
         }
+    }
+
+    private fun unregisterWallpaperListener() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            wallpaperColorsListener?.let {
+                try {
+                    wallpaperManager.removeOnColorsChangedListener(it)
+                } catch (_: Exception) {
+                }
+            }
+        }
+        wallpaperColorsListener = null
     }
 
     private fun applyThemeToChrome() {
@@ -1030,7 +1045,26 @@ class HomeActivity : AppCompatActivity() {
     }
 
     private fun launchApp(app: AppEntry) {
-        repo.launchApp(app, prefs)
+        if (GameBooster.isFreeFire(app)) {
+            if (prefs.freeFireBoost) {
+                gameBooster.boost {
+                    Toast.makeText(
+                        applicationContext,
+                        "Free Fire Boost: background apps cleared",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            // Skip the open animation so Free Fire starts faster.
+            val opts = try {
+                ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
+            } catch (_: Exception) {
+                null
+            }
+            repo.launchApp(app, prefs, opts)
+        } else {
+            repo.launchApp(app, prefs)
+        }
     }
 
     private fun openSettings() {
@@ -1079,6 +1113,8 @@ class HomeActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         isResumedState = true
+        repo.setRefreshPaused(false)
+        registerWallpaperListener()
         DisplayUtils.preferHighestRefreshRate(this)
 
         val currentRev = prefs.layoutRevision
@@ -1160,6 +1196,8 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onPause() {
         isResumedState = false
+        repo.setRefreshPaused(true)
+        unregisterWallpaperListener()
         cancelActiveDrag()
         clockWidget?.stopTicking()
         mainHandler.removeCallbacks(statsRefreshRunnable)
@@ -1172,15 +1210,8 @@ class HomeActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         drawerAnimator?.cancel()
+        unregisterWallpaperListener()
         repo.stopListening()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-            wallpaperColorsListener?.let {
-                try {
-                    wallpaperManager.removeOnColorsChangedListener(it)
-                } catch (_: Exception) {
-                }
-            }
-        }
         super.onDestroy()
     }
 }

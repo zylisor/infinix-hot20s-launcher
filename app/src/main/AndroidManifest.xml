@@ -15,6 +15,8 @@
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
     <!-- Gentle tactile feedback for drag & drop and long press -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Free Fire priority boost: clear background apps before the game starts -->
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
 
     <queries>
         <intent>

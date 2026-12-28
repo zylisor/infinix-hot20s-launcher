@@ -2,6 +2,7 @@ package com.hot20s.launcher.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.hot20s.launcher.BuildConfig
 import com.hot20s.launcher.model.AppEntry
 import com.hot20s.launcher.model.ClockStyle
 import com.hot20s.launcher.model.HomeItem
@@ -59,12 +60,23 @@ class LauncherPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_AUTO_CHECK_UPDATES, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_CHECK_UPDATES, value).apply()
 
+    var freeFireBoost: Boolean
+        get() = prefs.getBoolean(KEY_FREE_FIRE_BOOST, true)
+        set(value) = prefs.edit().putBoolean(KEY_FREE_FIRE_BOOST, value).apply()
+
     var lastUpdateCheckMs: Long
         get() = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_UPDATE_CHECK, value).apply()
 
     var availableUpdateTag: String?
-        get() = prefs.getString(KEY_AVAILABLE_UPDATE_TAG, null)?.takeIf { it.isNotBlank() }
+        get() {
+            val tag = prefs.getString(KEY_AVAILABLE_UPDATE_TAG, null)
+                ?.takeIf { it.isNotBlank() } ?: return null
+            val current = BuildConfig.VERSION_NAME.removePrefix("v").removePrefix("V").trim()
+            val remote = tag.removePrefix("v").removePrefix("V").trim()
+            // Drop stale tags left over after the app was updated.
+            return if (AppUpdater.isNewerVersion(remote, current)) tag else null
+        }
         set(value) = prefs.edit().putString(KEY_AVAILABLE_UPDATE_TAG, value).apply()
 
     var isLayoutSeeded: Boolean
@@ -321,6 +333,7 @@ class LauncherPrefs(context: Context) {
         private const val KEY_SHOW_SEARCH_PILL = "show_search_pill"
         private const val KEY_GLASS_BLUR = "glass_blur"
         private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
+        private const val KEY_FREE_FIRE_BOOST = "free_fire_boost"
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check_ms"
         private const val KEY_AVAILABLE_UPDATE_TAG = "available_update_tag"
         private const val KEY_HIDDEN_APPS = "hidden_apps"

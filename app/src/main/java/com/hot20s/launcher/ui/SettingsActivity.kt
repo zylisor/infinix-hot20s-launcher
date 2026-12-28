@@ -35,6 +35,7 @@ import com.hot20s.launcher.BuildConfig
 import com.hot20s.launcher.R
 import com.hot20s.launcher.data.AppRepository
 import com.hot20s.launcher.data.AppUpdater
+import com.hot20s.launcher.data.GameBooster
 import com.hot20s.launcher.data.LauncherPrefs
 import com.hot20s.launcher.data.SystemStatsProvider
 import com.hot20s.launcher.data.UpdateCheckResult
@@ -55,6 +56,7 @@ class SettingsActivity : AppCompatActivity() {
     private lateinit var repo: AppRepository
     private lateinit var updater: AppUpdater
     private lateinit var statsProvider: SystemStatsProvider
+    private lateinit var gameBooster: GameBooster
     private lateinit var palette: LauncherPalette
 
     private lateinit var rootFrame: FrameLayout
@@ -78,6 +80,7 @@ class SettingsActivity : AppCompatActivity() {
         repo = AppRepository(this)
         updater = AppUpdater(this)
         statsProvider = SystemStatsProvider(this)
+        gameBooster = GameBooster(this)
 
         DisplayUtils.preferHighestRefreshRate(this)
         rootFrame = FrameLayout(this)
@@ -260,6 +263,24 @@ class SettingsActivity : AppCompatActivity() {
             Toast.makeText(this, "Home layout will reset on return", Toast.LENGTH_SHORT).show()
         })
         contentContainer.addView(sysCard)
+
+        // GAME BOOST
+        addSectionTitle("GAME BOOST")
+        val boostCard = createCard()
+        boostCard.addView(switchRow(
+            title = "Free Fire Priority Boost",
+            subtitle = "Clears background apps and frees RAM when Free Fire starts",
+            checked = prefs.freeFireBoost
+        ) { checked ->
+            prefs.freeFireBoost = checked
+        })
+        boostCard.addView(divider())
+        boostCard.addView(navRow(
+            iconRes = R.drawable.ic_bolt,
+            title = "Boost now",
+            subtitle = "Clear background apps now to free RAM for Free Fire"
+        ) { runBoostNow() })
+        contentContainer.addView(boostCard)
 
         // UPDATES
         addSectionTitle("UPDATES")
@@ -686,6 +707,15 @@ class SettingsActivity : AppCompatActivity() {
             WindowManager.LayoutParams.WRAP_CONTENT
         )
         dialog.show()
+    }
+
+    private fun runBoostNow() {
+        Toast.makeText(this, "Boosting Free Fire…", Toast.LENGTH_SHORT).show()
+        gameBooster.boost {
+            val snap = statsProvider.snapshot()
+            val free = SystemStatsProvider.formatGb(snap.ramTotalBytes - snap.ramUsedBytes)
+            Toast.makeText(this, "Boost done · $free RAM free", Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onResume() {
