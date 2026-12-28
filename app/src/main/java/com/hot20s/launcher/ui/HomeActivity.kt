@@ -2,6 +2,7 @@ package com.hot20s.launcher.ui
 
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.app.ActivityOptions
 import android.app.WallpaperColors
 import android.app.WallpaperManager
@@ -28,8 +29,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.hot20s.launcher.data.AppRepository
@@ -53,7 +52,7 @@ import java.util.UUID
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
-class HomeActivity : AppCompatActivity() {
+class HomeActivity : Activity() {
 
     private lateinit var prefs: LauncherPrefs
     private lateinit var repo: AppRepository
@@ -177,7 +176,6 @@ class HomeActivity : AppCompatActivity() {
         setContentView(rootFrame)
         applyThemeToChrome()
         setupInsets()
-        setupBackNavigation()
 
         lastPrefToken = prefs.getChangeToken()
         lastLayoutRevision = prefs.layoutRevision
@@ -338,19 +336,16 @@ class HomeActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupBackNavigation() {
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                when {
-                    isDrawerOpen && drawerSheet.hasSearchText() -> drawerSheet.clearSearchAndReset()
-                    isDrawerOpen -> animateDrawerTo(0f)
-                    pager.currentPage > 0 -> pager.snapToPage(0, smooth = true)
-                    else -> {
-                        // Home launcher ignores back on main home screen
-                    }
-                }
+    @Suppress("DEPRECATION")
+    override fun onBackPressed() {
+        when {
+            isDrawerOpen && drawerSheet.hasSearchText() -> drawerSheet.clearSearchAndReset()
+            isDrawerOpen -> animateDrawerTo(0f)
+            pager.currentPage > 0 -> pager.snapToPage(0, smooth = true)
+            else -> {
+                // Home launcher ignores back on main home screen
             }
-        })
+        }
     }
 
     private fun registerWallpaperListener() {

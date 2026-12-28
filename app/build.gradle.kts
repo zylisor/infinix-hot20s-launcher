@@ -20,8 +20,8 @@ android {
         // Android 12 only, for the Infinix Hot 20S (X6827)
         minSdk = 31
         targetSdk = 31
-        versionCode = 10
-        versionName = "1.0.9"
+        versionCode = 11
+        versionName = "1.1.0"
 
         buildConfigField("String", "GITHUB_OWNER", "\"zylisor\"")
         buildConfigField("String", "GITHUB_REPO", "\"infinix-hot20s-launcher\"")
@@ -73,6 +73,5 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.17.0")
-    implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
 }

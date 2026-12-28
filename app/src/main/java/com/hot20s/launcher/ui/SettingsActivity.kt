@@ -1,5 +1,6 @@
 package com.hot20s.launcher.ui
 
+import android.app.Activity
 import android.app.Dialog
 import android.app.role.RoleManager
 import android.content.Context
@@ -26,8 +27,6 @@ import android.widget.SeekBar
 import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AppCompatActivity
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -51,7 +50,11 @@ import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
-class SettingsActivity : AppCompatActivity() {
+class SettingsActivity : Activity() {
+
+    private companion object {
+        const val REQUEST_ROLE = 1001
+    }
 
     private lateinit var prefs: LauncherPrefs
     private lateinit var repo: AppRepository
@@ -70,12 +73,6 @@ class SettingsActivity : AppCompatActivity() {
     private var discoveredRelease: UpdateRelease? = null
     private var pendingInstallApk: File? = null
     private var activeUpdateDialog: Dialog? = null
-
-    private val roleLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) {
-        Toast.makeText(this, "Default home setting updated", Toast.LENGTH_SHORT).show()
-    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -296,19 +293,7 @@ class SettingsActivity : AppCompatActivity() {
         // GAME SMOOTHNESS
         addSectionTitle("GAME SMOOTHNESS")
         val smoothCard = createCard()
-        smoothCard.addView(rowLabel("Free Fire Smoothness Helper", "One-tap shortcuts to smooth screens and game settings"))
-        smoothCard.addView(navRow(
-            iconRes = R.drawable.ic_bolt,
-            title = "XOS Game Mode",
-            subtitle = "Open Game Mode for performance and touch boost"
-        ) { openXosGameMode() })
-        smoothCard.addView(divider())
-        smoothCard.addView(navRow(
-            iconRes = R.drawable.ic_refresh,
-            title = "120Hz Display Setting",
-            subtitle = "Open display settings and choose 120Hz, not Auto"
-        ) { openDisplaySettings() })
-        smoothCard.addView(divider())
+        smoothCard.addView(rowLabel("Free Fire Smoothness Helper", "Shortcuts for Free Fire battery and in-game settings"))
         smoothCard.addView(navRow(
             iconRes = R.drawable.ic_settings,
             title = "Free Fire Battery Setting",
@@ -320,12 +305,6 @@ class SettingsActivity : AppCompatActivity() {
             title = "Free Fire In-Game Settings",
             subtitle = "Balanced steps for fast touch and steady aim"
         ) { showFreeFireGuideDialog() })
-        smoothCard.addView(TextView(this).apply {
-            text = "Note: Android does not let a normal app lock the screen refresh rate. Set 120Hz in the display setting above, and the Free Fire boost will keep asking for the highest rate."
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-            setTextColor(palette.textSecondary)
-            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 10f), 0, DisplayUtils.dp(this@SettingsActivity, 6f))
-        })
         contentContainer.addView(smoothCard)
 
         // UPDATES
@@ -661,7 +640,7 @@ class SettingsActivity : AppCompatActivity() {
                 !roleManager.isRoleHeld(RoleManager.ROLE_HOME)
             ) {
                 val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_HOME)
-                roleLauncher.launch(intent)
+                startActivityForResult(intent, REQUEST_ROLE)
                 return
             }
             startActivity(Intent(Settings.ACTION_HOME_SETTINGS))
@@ -767,78 +746,6 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    private fun openXosGameMode() {
-        // 1. Known XOS / Transsion Game Mode apps.
-        val known = listOf(
-            "com.transsion.wezone",
-            "com.transsion.gamemode",
-            "com.transsion.gamespace",
-            "com.transsion.xarena",
-            "com.transsion.game",
-            "com.transsion.gamehub",
-            "com.infinix.gamemode"
-        )
-        for (pkg in known) {
-            val launch = try {
-                packageManager.getLaunchIntentForPackage(pkg)
-            } catch (_: Exception) {
-                null
-            }
-            if (launch != null) {
-                try {
-                    startActivity(launch)
-                    return
-                } catch (_: Exception) {
-                }
-            }
-        }
-        // 2. Any other Transsion / Infinix app with "game" or "arena" in its name.
-        try {
-            val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-            val activities = packageManager.queryIntentActivities(launcherIntent, 0)
-            for (ri in activities) {
-                val pkg = ri.activityInfo.packageName
-                val label = try {
-                    ri.loadLabel(packageManager).toString()
-                } catch (_: Exception) {
-                    ""
-                }
-                val text = "$pkg $label".lowercase()
-                val gameApp = pkg.startsWith("com.transsion") || pkg.startsWith("com.infinix")
-                if (gameApp && (text.contains("game") || text.contains("arena"))) {
-                    val launch = packageManager.getLaunchIntentForPackage(pkg)
-                    if (launch != null) {
-                        try {
-                            startActivity(launch)
-                            return
-                        } catch (_: Exception) {
-                        }
-                    }
-                }
-            }
-        } catch (_: Exception) {
-        }
-        // 3. Not found: open Settings and say where Game Mode is.
-        Toast.makeText(this, "Game Mode not found. Open Settings → Special Function → Game Mode", Toast.LENGTH_LONG).show()
-        try {
-            startActivity(Intent(Settings.ACTION_SETTINGS))
-        } catch (_: Exception) {
-        }
-    }
-
-    private fun openDisplaySettings() {
-        try {
-            startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
-            Toast.makeText(this, "Choose 120Hz (not Auto)", Toast.LENGTH_SHORT).show()
-        } catch (_: Exception) {
-            try {
-                startActivity(Intent(Settings.ACTION_SETTINGS))
-            } catch (_: Exception) {
-                Toast.makeText(this, "Unable to open display settings", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
     private fun findFreeFirePackage(): String? {
         return try {
             packageManager.getInstalledApplications(0)
@@ -899,7 +806,7 @@ class SettingsActivity : AppCompatActivity() {
             setPadding(0, DisplayUtils.dp(this@SettingsActivity, 10f), 0, DisplayUtils.dp(this@SettingsActivity, 6f))
         })
         card.addView(TextView(this).apply {
-            text = "3. In this launcher, open XOS Game Mode and turn on Performance and Touch boost.\n4. Set the display to 120Hz (not Auto).\n5. Set Free Fire battery to Unrestricted."
+            text = "3. In this launcher, tap Free Fire Battery Setting above and choose Unrestricted."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(palette.textSecondary)
             setPadding(0, 0, 0, DisplayUtils.dp(this@SettingsActivity, 6f))
@@ -1019,6 +926,14 @@ class SettingsActivity : AppCompatActivity() {
         Toast.makeText(this, "Boosting Free Fire…", Toast.LENGTH_SHORT).show()
         gameBooster.boost { result ->
             Toast.makeText(this, "Boost done · ${GameBooster.freedText(result.freedBytes)}", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_ROLE && !isFinishing && !isDestroyed) {
+            Toast.makeText(this, "Default home setting updated", Toast.LENGTH_SHORT).show()
         }
     }
 

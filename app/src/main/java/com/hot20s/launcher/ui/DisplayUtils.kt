@@ -28,7 +28,7 @@ object DisplayUtils {
      * Explicitly requests the highest refresh rate matching the current screen resolution
      * so Infinix Hot 20S (120Hz FHD+) stays locked to silky 120Hz motion.
      */
-    fun preferHighestRefreshRate(activity: Activity, force: Boolean = false) {
+    fun preferHighestRefreshRate(activity: Activity) {
         val display = activity.display ?: return
 
         val current = display.mode ?: return
@@ -40,7 +40,7 @@ object DisplayUtils {
             .maxByOrNull { it.refreshRate } ?: return
 
         val params = activity.window.attributes
-        if (force || params.preferredDisplayModeId != best.modeId) {
+        if (params.preferredDisplayModeId != best.modeId) {
             params.preferredDisplayModeId = best.modeId
             activity.window.attributes = params
         }
@@ -49,19 +49,6 @@ object DisplayUtils {
     fun currentRefreshRate(activity: Activity): Float {
         val display = activity.display ?: return 60f
         return display.mode?.refreshRate ?: 60f
-    }
-
-    /** Highest refresh rate the display offers at the current resolution, in Hz. */
-    fun highestRefreshRate(activity: Activity): Float {
-        val display = activity.display ?: return 60f
-        val current = display.mode ?: return 60f
-        val best = display.supportedModes
-            .filter {
-                it.physicalWidth == current.physicalWidth &&
-                    it.physicalHeight == current.physicalHeight
-            }
-            .maxByOrNull { it.refreshRate } ?: return 60f
-        return best.refreshRate
     }
 
     fun configureEdgeToEdge(activity: Activity, lightIcons: Boolean) {

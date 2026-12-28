@@ -13,8 +13,6 @@ data class LauncherPalette(
     val isDark: Boolean,
     val isAmoled: Boolean,
     val accent: Int,
-    val accentSoft: Int,
-    val accentSecondary: Int,
     val textPrimary: Int,
     val textSecondary: Int,
     val textOnAccent: Int,
@@ -52,11 +50,8 @@ object ThemeEngine {
         }
 
         val rawPrimary = wallColors?.primaryColor?.toArgb() ?: 0xFF38BDF8.toInt()
-        val rawSecondary = wallColors?.secondaryColor?.toArgb() ?: 0xFF5EEAD4.toInt()
 
         val accent = tuneAccent(rawPrimary, isDark)
-        val accentSecondary = tuneAccent(rawSecondary, isDark)
-        val accentSoft = ColorUtils.setAlphaComponent(accent, if (isDark) 58 else 42)
         val textOnAccent = if (ColorUtils.calculateLuminance(accent) > 0.45) {
             0xFF0A1018.toInt()
         } else {
@@ -101,8 +96,6 @@ object ThemeEngine {
             isDark = isDark,
             isAmoled = isAmoled,
             accent = accent,
-            accentSoft = accentSoft,
-            accentSecondary = accentSecondary,
             textPrimary = textPrimary,
             textSecondary = textSecondary,
             textOnAccent = textOnAccent,
