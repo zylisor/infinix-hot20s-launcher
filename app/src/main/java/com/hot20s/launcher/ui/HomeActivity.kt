@@ -39,6 +39,8 @@ import com.hot20s.launcher.data.LauncherPrefs
 import com.hot20s.launcher.data.SystemStatsProvider
 import com.hot20s.launcher.data.UpdateCheckResult
 import com.hot20s.launcher.model.AppEntry
+import com.hot20s.launcher.model.GestureAction
+import com.hot20s.launcher.model.HomeGesture
 import com.hot20s.launcher.model.HomeItem
 import com.hot20s.launcher.ui.views.AppDrawerSheet
 import com.hot20s.launcher.ui.views.ClockWidgetView
@@ -96,6 +98,14 @@ class HomeActivity : Activity() {
     private var gestureActive = false
     private var gestureMode = GestureMode.NONE
     private var velocityTracker: VelocityTracker? = null
+    private var twoFingerGesture = false
+    private var doubleTapTimeout = 300
+    private var tapTimeout = 100
+    private var lastTapUpTime = 0L
+    private var lastTapUpX = 0f
+    private var lastTapUpY = 0f
+    private var tapDownTime = 0L
+    private var tapMoved = false
 
     // Drag & drop state
     private var armedDrag: DragPayload? = null
@@ -143,7 +153,7 @@ class HomeActivity : Activity() {
 
     private var wallpaperColorsListener: WallpaperManager.OnColorsChangedListener? = null
 
-    private enum class GestureMode { NONE, DRAWER_UP, SHADE_DOWN }
+    private enum class GestureMode { NONE, DRAWER_UP, CONSUMED }
 
     private data class DragPayload(
         val app: AppEntry,
@@ -168,6 +178,8 @@ class HomeActivity : Activity() {
         gameBooster = GameBooster(this)
         wallpaperManager = WallpaperManager.getInstance(this)
         touchSlop = ViewConfiguration.get(this).scaledTouchSlop
+        doubleTapTimeout = ViewConfiguration.getDoubleTapTimeout()
+        tapTimeout = ViewConfiguration.getTapTimeout()
         palette = ThemeEngine.compute(this, prefs.themeMode)
 
         DisplayUtils.preferHighestRefreshRate(this)
@@ -229,11 +241,7 @@ class HomeActivity : Activity() {
             onPageChanged = {
                 // no-op; indicator tracks continuously
             }
-            onEmptyLongPress = {
-                if (!isDrawerOpen && !isDraggingIcon && armedDrag == null) {
-                    showWallpaperMenu()
-                }
-            }
+            onEmptyLongPress = { triggerHomeLongPress() }
         }
         homeContent.addView(pager, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT,
@@ -273,7 +281,7 @@ class HomeActivity : Activity() {
         rootFrame.setOnLongClickListener {
             if (!isDrawerOpen && !isDraggingIcon && armedDrag == null) {
                 it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                showWallpaperMenu()
+                triggerHomeLongPress()
                 true
             } else {
                 false
@@ -638,16 +646,74 @@ class HomeActivity : Activity() {
             return true
         }
 
-        // 2. Vertical swipe gestures on home screen (swipe up -> App Drawer, swipe down -> Notifications)
+        // 2. Double tap on home (only when an action is set)
+        val doubleTapAction = prefs.gestureAction(HomeGesture.DOUBLE_TAP)
+        if (doubleTapAction != GestureAction.NONE && gestureMode != GestureMode.CONSUMED &&
+            !isDrawerOpen && drawerProgress == 0f
+        ) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (ev.pointerCount == 1) {
+                        val now = ev.eventTime
+                        if (lastTapUpTime > 0L && now - lastTapUpTime <= doubleTapTimeout &&
+                            abs(ev.rawX - lastTapUpX) <= touchSlop * 2f &&
+                            abs(ev.rawY - lastTapUpY) <= touchSlop * 2f
+                        ) {
+                            lastTapUpTime = 0L
+                            gestureMode = GestureMode.CONSUMED
+                            gestureActive = false
+                            runGestureAction(doubleTapAction)
+                            return true
+                        }
+                        tapDownTime = now
+                        tapMoved = false
+                    }
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!tapMoved && (abs(ev.rawX - lastDownRawX) > touchSlop || abs(ev.rawY - lastDownRawY) > touchSlop)) {
+                        tapMoved = true
+                        lastTapUpTime = 0L
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    val isTap = !tapMoved && ev.pointerCount == 1 &&
+                        ev.eventTime - tapDownTime <= tapTimeout + 80L
+                    if (isTap) {
+                        lastTapUpTime = ev.eventTime
+                        lastTapUpX = ev.rawX
+                        lastTapUpY = ev.rawY
+                    } else {
+                        lastTapUpTime = 0L
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> lastTapUpTime = 0L
+            }
+        }
+
+        // 3. Home swipe gestures: 1 or 2 fingers up/down, each with its own action
         if (!isDrawerOpen && (drawerProgress == 0f || gestureMode == GestureMode.DRAWER_UP)) {
+            if (gestureMode == GestureMode.CONSUMED) {
+                if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
+                    gestureMode = GestureMode.NONE
+                }
+                return true
+            }
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     gestureDownX = ev.rawX
                     gestureDownY = ev.rawY
                     gestureActive = true
+                    twoFingerGesture = false
                     gestureMode = GestureMode.NONE
                     velocityTracker?.recycle()
                     velocityTracker = VelocityTracker.obtain().apply { addMovement(ev) }
+                }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    if (gestureActive && ev.pointerCount == 2) {
+                        twoFingerGesture = true
+                        gestureDownX = (ev.getX(0) + ev.getX(1)) / 2f + (ev.rawX - ev.x)
+                        gestureDownY = (ev.getY(0) + ev.getY(1)) / 2f + (ev.rawY - ev.y)
+                    }
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (gestureActive) {
@@ -655,17 +721,29 @@ class HomeActivity : Activity() {
                         val dx = ev.rawX - gestureDownX
                         val dy = ev.rawY - gestureDownY
                         if (gestureMode == GestureMode.NONE && abs(dy) > touchSlop && abs(dy) > abs(dx) * 1.1f) {
-                            val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
-                            super.dispatchTouchEvent(cancel)
-                            cancel.recycle()
-                            if (dy < 0f) {
+                            val up = dy < 0f
+                            val gesture = when {
+                                twoFingerGesture && up -> HomeGesture.TWO_FINGER_UP
+                                twoFingerGesture -> HomeGesture.TWO_FINGER_DOWN
+                                up -> HomeGesture.SWIPE_UP
+                                else -> HomeGesture.SWIPE_DOWN
+                            }
+                            val action = prefs.gestureAction(gesture)
+                            // Stop icons and pages from handling this swipe.
+                            val cancelEvent = MotionEvent.obtain(ev)
+                            cancelEvent.action = MotionEvent.ACTION_CANCEL
+                            super.dispatchTouchEvent(cancelEvent)
+                            cancelEvent.recycle()
+                            if (gesture == HomeGesture.SWIPE_UP && action == GestureAction.DRAWER) {
                                 gestureMode = GestureMode.DRAWER_UP
                             } else {
-                                gestureMode = GestureMode.SHADE_DOWN
+                                gestureMode = GestureMode.CONSUMED
                                 gestureActive = false
                                 velocityTracker?.recycle()
                                 velocityTracker = null
-                                expandNotificationShade()
+                                if (action != GestureAction.NONE) {
+                                    runGestureAction(action)
+                                }
                                 return true
                             }
                         }
@@ -1028,6 +1106,27 @@ class HomeActivity : Activity() {
                 Toast.makeText(this, "Home layout reset", Toast.LENGTH_SHORT).show()
             }
         )
+    }
+
+    private fun triggerHomeLongPress() {
+        if (isDrawerOpen || isDraggingIcon || armedDrag != null) return
+        val action = prefs.gestureAction(HomeGesture.LONG_PRESS)
+        if (action != GestureAction.NONE) runGestureAction(action)
+    }
+
+    private fun runGestureAction(action: GestureAction) {
+        when (action) {
+            GestureAction.NONE -> return
+            GestureAction.DRAWER -> openDrawer(focusSearch = false)
+            GestureAction.SEARCH -> openDrawer(focusSearch = true)
+            GestureAction.NOTIFICATIONS -> expandNotificationShade()
+            GestureAction.SETTINGS -> openSettings()
+            GestureAction.MENU -> showWallpaperMenu()
+        }
+        try {
+            rootFrame.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        } catch (_: Exception) {
+        }
     }
 
     private fun openDrawer(focusSearch: Boolean) {

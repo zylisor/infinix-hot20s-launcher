@@ -6,7 +6,7 @@ A lightweight, native Kotlin Android home launcher (no AppCompat, tiny APK) buil
 
 Grab the latest signed APK from [**Releases**](https://github.com/zylisor/infinix-hot20s-launcher/releases/latest).
 
-1. Download `Hot20SLauncher-v1.2.3.apk` on your phone.
+1. Download `Hot20SLauncher-v1.2.4.apk` on your phone.
 2. Tap the downloaded APK and allow **Install unknown apps** if prompted.
 3. Open **Hot20S Launcher**, tap the settings gear in the search bar, and select **Set as Default Home App** (or via XOS: *Settings → Apps & notifications → Default apps → Home app*).
 
@@ -17,6 +17,7 @@ Grab the latest signed APK from [**Releases**](https://github.com/zylisor/infini
 - **Live System Stats Widget**: Circular ring gauges showing **Battery % / temperature / charging**, **RAM usage**, and **free storage**, refreshing only while visible.
 - **4 Clock Styles**: Stacked, Hero, Analog Glass (with second hand), and Compact bar — tap the clock for Alarms and the date for Calendar.
 - **Swipe-Up App Drawer**: 1:1 vertical drag gesture, sticky search bar, recent apps strip, sorted A–Z grid, and a right-edge fast-scroll alphabet scrubber with floating letter bubble.
+- **Home Gestures**: Settings → Home Gestures lets you pick an action for six home gestures: swipe up, swipe down, double tap, two-finger swipe up, two-finger swipe down, and long-press on empty home. Each gesture can open the App Drawer, Search, Notifications, Settings, the Home Menu, or do nothing. Defaults keep the classic behavior: swipe up opens the drawer, swipe down opens notifications, long-press opens the Home Menu.
 - **Fast 120Hz Touch Feel**: The drawer uses a hardware layer while it moves and blurs in one step instead of every frame. Swipes and page flings open with a shorter threshold. The drawer skips a rebind when its data has not changed. Settings and menus use full-screen bottom sheets that avoid the navigation bar.
 - **App & Wallpaper Menus**: Long-press any icon for dynamic shortcuts, Add/Remove Home, App Info, Hide, or Uninstall. Long-press empty wallpaper for Settings, Wallpaper picker, Refresh, or Reset Layout.
 - **In-Launcher Settings**: Live mini preview card, theme/blur toggles, clock style, stats widget toggle, grid columns (`4`/`5`), home rows (`4`/`5`/`6`), icon scale (`80%`–`120%`), label & search pill toggles, and hidden apps manager.

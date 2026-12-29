@@ -43,6 +43,8 @@ import com.hot20s.launcher.data.SystemStatsProvider
 import com.hot20s.launcher.data.UpdateCheckResult
 import com.hot20s.launcher.data.UpdateRelease
 import com.hot20s.launcher.model.ClockStyle
+import com.hot20s.launcher.model.GestureAction
+import com.hot20s.launcher.model.HomeGesture
 import com.hot20s.launcher.model.ThemeMode
 import com.hot20s.launcher.ui.views.ClockWidgetView
 import com.hot20s.launcher.ui.views.SystemStatsWidgetView
@@ -170,7 +172,7 @@ class SettingsActivity : Activity() {
         // APPEARANCE
         addSectionTitle("APPEARANCE")
         val themeCard = createCard()
-        themeCard.addView(rowLabel("Glass Theme", "Follows your wallpaper colors automatically"))
+        themeCard.addView(rowLabel("Glass Theme", "Mint glass palette with a #00FFF6 accent"))
         themeCard.addView(chipRow(
             options = ThemeMode.entries.map { it.key to it.label },
             selectedKey = prefs.themeMode.key
@@ -246,6 +248,23 @@ class SettingsActivity : Activity() {
             prefs.showSearchPill = it
         })
         contentContainer.addView(gridCard)
+
+        // HOME GESTURES
+        addSectionTitle("HOME GESTURES")
+        val gestureCard = createCard()
+        gestureCard.addView(rowLabel("Home Gestures", "Choose what each gesture on the home screen does"))
+        HomeGesture.entries.forEach { gesture ->
+            gestureCard.addView(divider())
+            gestureCard.addView(rowLabel(gesture.label, "Opens: ${prefs.gestureAction(gesture).label}"))
+            gestureCard.addView(chipGrid(
+                options = GestureAction.entries.map { it.key to it.label },
+                selectedKey = prefs.gestureAction(gesture).key
+            ) { key ->
+                prefs.setGestureAction(gesture, GestureAction.fromKey(key))
+                render()
+            })
+        }
+        contentContainer.addView(gestureCard)
 
         // APPS & SYSTEM
         addSectionTitle("APPS & SYSTEM")
@@ -622,33 +641,68 @@ class SettingsActivity : Activity() {
         }
         for ((idx, pair) in options.withIndex()) {
             val (key, label) = pair
-            val active = key == selectedKey
-            val chip = TextView(this).apply {
-                text = label
-                gravity = Gravity.CENTER
-                maxLines = 1
-                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
-                typeface = Typeface.create("sans-serif-medium", if (active) Typeface.BOLD else Typeface.NORMAL)
-                setTextColor(if (active) palette.textOnAccent else palette.textPrimary)
-                background = ThemeEngine.glassDrawable(
-                    fillColor = if (active) palette.accent else palette.glassFillStrong,
-                    borderColor = if (active) palette.accent else palette.glassBorder,
-                    cornerRadiusPx = DisplayUtils.dpF(this@SettingsActivity, 16f),
-                    strokeWidthPx = DisplayUtils.dp(this@SettingsActivity, 1f)
-                )
-                setPadding(
-                    DisplayUtils.dp(this@SettingsActivity, 8f),
-                    DisplayUtils.dp(this@SettingsActivity, 9f),
-                    DisplayUtils.dp(this@SettingsActivity, 8f),
-                    DisplayUtils.dp(this@SettingsActivity, 9f)
-                )
-                setOnClickListener { onSelect(key) }
-            }
+            val chip = chipView(key, label, key == selectedKey, onSelect)
             row.addView(chip, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
                 if (idx > 0) leftMargin = DisplayUtils.dp(this@SettingsActivity, 6f)
             })
         }
         return row
+    }
+
+    private fun chipView(
+        key: String,
+        label: String,
+        active: Boolean,
+        onSelect: (String) -> Unit
+    ): TextView = TextView(this).apply {
+        text = label
+        gravity = Gravity.CENTER
+        maxLines = 1
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        typeface = Typeface.create("sans-serif-medium", if (active) Typeface.BOLD else Typeface.NORMAL)
+        setTextColor(if (active) palette.textOnAccent else palette.textPrimary)
+        background = ThemeEngine.glassDrawable(
+            fillColor = if (active) palette.accent else palette.glassFillStrong,
+            borderColor = if (active) palette.accent else palette.glassBorder,
+            cornerRadiusPx = DisplayUtils.dpF(this@SettingsActivity, 16f),
+            strokeWidthPx = DisplayUtils.dp(this@SettingsActivity, 1f)
+        )
+        setPadding(
+            DisplayUtils.dp(this@SettingsActivity, 8f),
+            DisplayUtils.dp(this@SettingsActivity, 9f),
+            DisplayUtils.dp(this@SettingsActivity, 8f),
+            DisplayUtils.dp(this@SettingsActivity, 9f)
+        )
+        setOnClickListener { onSelect(key) }
+    }
+
+    /** Chips wrap in rows of three, for lists with more than three options. */
+    private fun chipGrid(
+        options: List<Pair<String, String>>,
+        selectedKey: String,
+        onSelect: (String) -> Unit
+    ): View {
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 2f), 0, DisplayUtils.dp(this@SettingsActivity, 8f))
+        }
+        options.chunked(3).forEachIndexed { rowIdx, chunk ->
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            chunk.forEachIndexed { idx, (key, label) ->
+                row.addView(chipView(key, label, key == selectedKey, onSelect), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx > 0) leftMargin = DisplayUtils.dp(this@SettingsActivity, 6f)
+                })
+            }
+            repeat(3 - chunk.size) { idx ->
+                row.addView(View(this), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    leftMargin = DisplayUtils.dp(this@SettingsActivity, 6f)
+                })
+            }
+            col.addView(row, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                if (rowIdx > 0) topMargin = DisplayUtils.dp(this@SettingsActivity, 6f)
+            })
+        }
+        return col
     }
 
     private fun switchRow(
