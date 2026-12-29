@@ -64,6 +64,18 @@ class LauncherPrefs(context: Context) {
         get() = prefs.getBoolean(KEY_FREE_FIRE_BOOST, true)
         set(value) = prefs.edit().putBoolean(KEY_FREE_FIRE_BOOST, value).apply()
 
+    var freeFireTuneEnabled: Boolean
+        get() = prefs.getBoolean(KEY_FREE_FIRE_TUNE_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_FREE_FIRE_TUNE_ENABLED, value).apply()
+
+    var freeFireAimShake: Int
+        get() = prefs.getInt(KEY_FREE_FIRE_AIM_SHAKE, FreeFireTune.DEFAULT_AIM_SHAKE).coerceIn(0, 10)
+        set(value) = prefs.edit().putInt(KEY_FREE_FIRE_AIM_SHAKE, value.coerceIn(0, 10)).apply()
+
+    var freeFireTouchResponse: Int
+        get() = prefs.getInt(KEY_FREE_FIRE_TOUCH_RESPONSE, FreeFireTune.DEFAULT_TOUCH_RESPONSE).coerceIn(0, 10)
+        set(value) = prefs.edit().putInt(KEY_FREE_FIRE_TOUCH_RESPONSE, value.coerceIn(0, 10)).apply()
+
     var lastUpdateCheckMs: Long
         get() = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_UPDATE_CHECK, value).apply()
@@ -334,6 +346,9 @@ class LauncherPrefs(context: Context) {
         private const val KEY_GLASS_BLUR = "glass_blur"
         private const val KEY_AUTO_CHECK_UPDATES = "auto_check_updates"
         private const val KEY_FREE_FIRE_BOOST = "free_fire_boost"
+        private const val KEY_FREE_FIRE_TUNE_ENABLED = "free_fire_tune_enabled"
+        private const val KEY_FREE_FIRE_AIM_SHAKE = "free_fire_aim_shake"
+        private const val KEY_FREE_FIRE_TOUCH_RESPONSE = "free_fire_touch_response"
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check_ms"
         private const val KEY_AVAILABLE_UPDATE_TAG = "available_update_tag"
         private const val KEY_HIDDEN_APPS = "hidden_apps"

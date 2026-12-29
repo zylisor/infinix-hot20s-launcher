@@ -128,6 +128,7 @@ class HomeActivity : Activity() {
     private var lastAutoUpdateAttemptMs = 0L
     private var freeFireLaunching = false
     private var pendingBoostFreedBytes = 0L
+    private var pendingBoostGameName = "Free Fire MAX"
 
     private val systemReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -1106,21 +1107,27 @@ class HomeActivity : Activity() {
 
     private fun launchApp(app: AppEntry) {
         if (GameBooster.isFreeFire(app)) {
+            val gameName = if (GameBooster.isFreeFireMax(app)) {
+                "Free Fire MAX"
+            } else {
+                app.label.ifBlank { "Free Fire" }
+            }
             freeFireLaunching = true
             pendingBoostFreedBytes = 0L
+            pendingBoostGameName = gameName
             if (prefs.freeFireBoost) {
                 // Clear background apps once, before the game opens. No work runs while
-                // Free Fire is in front, so the game gets steady frames and stable aim.
+                // Free Fire MAX is in front, so the game gets steady frames and stable aim.
                 gameBooster.boost { result ->
                     pendingBoostFreedBytes += result.freedBytes
                     Toast.makeText(
                         applicationContext,
-                        "Free Fire Boost: ${GameBooster.freedText(result.freedBytes)}",
+                        "$gameName Boost: ${GameBooster.freedText(result.freedBytes)}",
                         Toast.LENGTH_SHORT
                     ).show()
                 }
             }
-            // Skip the open animation so Free Fire starts faster.
+            // Skip the open animation so Free Fire MAX starts faster.
             val opts = try {
                 ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
             } catch (_: Exception) {
@@ -1132,7 +1139,7 @@ class HomeActivity : Activity() {
         }
     }
 
-    /** Lets Free Fire take CPU time while the launcher is in the background. */
+    /** Lets Free Fire MAX take CPU time while the launcher is in the background. */
     private fun lowerLauncherPriority() {
         try {
             android.os.Process.setThreadPriority(
@@ -1210,7 +1217,7 @@ class HomeActivity : Activity() {
             if (prefs.freeFireBoost && freed > 0L) {
                 Toast.makeText(
                     this,
-                    "Free Fire Boost: ${GameBooster.freedText(freed)}",
+                    "${pendingBoostGameName} Boost: ${GameBooster.freedText(freed)}",
                     Toast.LENGTH_SHORT
                 ).show()
             }

@@ -9,7 +9,7 @@ import com.hot20s.launcher.model.AppEntry
 import java.util.concurrent.Executors
 
 /**
- * Gives Free Fire top priority on the device. Before the game starts, it clears
+ * Gives Free Fire MAX top priority on the device. Before the game starts, it clears
  * the launcher's cached files and background processes of other user apps so the
  * game gets the free RAM and CPU. Reports how much RAM was freed in the end.
  */
@@ -95,9 +95,22 @@ class GameBooster(context: Context) {
         private const val POLL_INTERVAL_MS = 150L
         private const val ONE_MB = 1024L * 1024L
 
+        private val FREE_FIRE_MAX_PACKAGES = setOf("com.dts.freefiremax")
         private val FREE_FIRE_PACKAGES = setOf("com.dts.freefireth", "com.dts.freefiremax")
 
+        /** True for Free Fire MAX (package com.dts.freefiremax or a "Free Fire MAX" label). */
+        fun isFreeFireMax(packageName: String, label: String? = null): Boolean {
+            val pkg = packageName.lowercase()
+            if (pkg in FREE_FIRE_MAX_PACKAGES || pkg.contains("freefiremax")) return true
+            val lbl = label?.lowercase() ?: return false
+            return (lbl.contains("free fire") || lbl.contains("freefire")) && lbl.contains("max")
+        }
+
+        fun isFreeFireMax(app: AppEntry): Boolean = isFreeFireMax(app.packageName, app.label)
+
+        /** True for Free Fire MAX and for the classic Free Fire. */
         fun isFreeFire(packageName: String, label: String? = null): Boolean {
+            if (isFreeFireMax(packageName, label)) return true
             val pkg = packageName.lowercase()
             if (pkg in FREE_FIRE_PACKAGES || pkg.contains("freefire")) return true
             val lbl = label?.lowercase() ?: return false

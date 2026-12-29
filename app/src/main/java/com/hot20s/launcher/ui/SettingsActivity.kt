@@ -35,6 +35,7 @@ import com.hot20s.launcher.R
 import com.hot20s.launcher.data.AppRepository
 import com.hot20s.launcher.data.AppUpdater
 import com.hot20s.launcher.data.DeviceGuard
+import com.hot20s.launcher.data.FreeFireTune
 import com.hot20s.launcher.data.GameBooster
 import com.hot20s.launcher.data.LauncherPrefs
 import com.hot20s.launcher.data.SystemStatsProvider
@@ -276,33 +277,76 @@ class SettingsActivity : Activity() {
         addSectionTitle("GAME BOOST")
         val boostCard = createCard()
         boostCard.addView(switchRow(
-            title = "Free Fire Priority Boost",
-            subtitle = "Frees RAM once before Free Fire starts, then leaves the game alone",
+            title = "Free Fire MAX Priority Boost",
+            subtitle = "Frees RAM once before Free Fire MAX starts, then leaves the game alone",
             checked = prefs.freeFireBoost
         ) { checked ->
             prefs.freeFireBoost = checked
         })
         boostCard.addView(divider())
+        boostCard.addView(switchRow(
+            title = "Guide Only: Aim & Touch Sliders",
+            subtitle = "Set the numbers shown in the Free Fire MAX guide only. Does not change the game.",
+            checked = prefs.freeFireTuneEnabled
+        ) { checked ->
+            prefs.freeFireTuneEnabled = checked
+            render()
+        })
+        if (prefs.freeFireTuneEnabled) {
+            boostCard.addView(divider())
+            val tuneText = TextView(this).apply {
+                text = tunedSummary(prefs.freeFireAimShake, prefs.freeFireTouchResponse)
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f)
+                setTextColor(palette.accent)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                setPadding(0, DisplayUtils.dp(this@SettingsActivity, 6f), 0, DisplayUtils.dp(this@SettingsActivity, 2f))
+            }
+            boostCard.addView(tuneSlider(
+                title = "Aim Shake",
+                subtitle = "Left = steadier aim (less shake). Right = faster scope movement.",
+                value = prefs.freeFireAimShake
+            ) { v ->
+                prefs.freeFireAimShake = v
+                tuneText.text = tunedSummary(prefs.freeFireAimShake, prefs.freeFireTouchResponse)
+            })
+            boostCard.addView(divider())
+            boostCard.addView(tuneSlider(
+                title = "Touch Response",
+                subtitle = "Left = slower touch. Right = faster touch.",
+                value = prefs.freeFireTouchResponse
+            ) { v ->
+                prefs.freeFireTouchResponse = v
+                tuneText.text = tunedSummary(prefs.freeFireAimShake, prefs.freeFireTouchResponse)
+            })
+            boostCard.addView(tuneText)
+            boostCard.addView(TextView(this).apply {
+                text = "These sliders only set the numbers shown in the Free Fire MAX guide. They do not change Free Fire MAX or control touch and aim in the game."
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setTextColor(palette.textSecondary)
+                setPadding(0, DisplayUtils.dp(this@SettingsActivity, 4f), 0, DisplayUtils.dp(this@SettingsActivity, 4f))
+            })
+        }
+        boostCard.addView(divider())
         boostCard.addView(navRow(
             iconRes = R.drawable.ic_bolt,
             title = "Boost now",
-            subtitle = "Clear background apps now to free RAM for Free Fire"
+            subtitle = "Clear background apps now to free RAM for Free Fire MAX"
         ) { runBoostNow() })
         contentContainer.addView(boostCard)
 
         // GAME SMOOTHNESS
         addSectionTitle("GAME SMOOTHNESS")
         val smoothCard = createCard()
-        smoothCard.addView(rowLabel("Free Fire Smoothness Helper", "Shortcuts for Free Fire battery and in-game settings"))
+        smoothCard.addView(rowLabel("Free Fire MAX Helper", "Shortcuts for Free Fire MAX battery and in-game settings"))
         smoothCard.addView(navRow(
             iconRes = R.drawable.ic_settings,
-            title = "Free Fire Battery Setting",
-            subtitle = "Open Free Fire app info, then tap Battery and choose Unrestricted"
+            title = "Free Fire MAX Battery Setting",
+            subtitle = "Open Free Fire MAX app info, then tap Battery and choose Unrestricted"
         ) { openFreeFireBatterySetting() })
         smoothCard.addView(divider())
         smoothCard.addView(navRow(
             iconRes = R.drawable.ic_bolt,
-            title = "Free Fire In-Game Settings",
+            title = "Free Fire MAX In-Game Settings",
             subtitle = "Balanced steps for fast touch and steady aim"
         ) { showFreeFireGuideDialog() })
         contentContainer.addView(smoothCard)
@@ -409,6 +453,65 @@ class SettingsActivity : Activity() {
             })
         }
         return card
+    }
+
+    private fun tunedSummary(aimShake: Int, touchResponse: Int): String {
+        val tune = FreeFireTune.of(aimShake, touchResponse)
+        return "Guide numbers: ${tune.sensitivityText()} • Aim Precision: ${tune.aimPrecision}"
+    }
+
+    private fun tuneSlider(
+        title: String,
+        subtitle: String,
+        value: Int,
+        onChange: (Int) -> Unit
+    ): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, DisplayUtils.dp(this@SettingsActivity, 8f), 0, DisplayUtils.dp(this@SettingsActivity, 6f))
+        }
+        val top = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        top.addView(TextView(this).apply {
+            text = title
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            setTextColor(palette.textPrimary)
+        }, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+        val valueTv = TextView(this).apply {
+            text = "${value.coerceIn(0, 10)} / 10"
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(palette.accent)
+        }
+        top.addView(valueTv)
+        box.addView(top)
+        box.addView(TextView(this).apply {
+            text = subtitle
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+            setTextColor(palette.textSecondary)
+        })
+        val seek = SeekBar(this).apply {
+            max = 10
+            progress = value.coerceIn(0, 10)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar?, progress: Int, fromUser: Boolean) {
+                    valueTv.text = "$progress / 10"
+                    if (fromUser) onChange(progress)
+                }
+                override fun onStartTrackingTouch(sb: SeekBar?) {}
+                override fun onStopTrackingTouch(sb: SeekBar?) {}
+            })
+        }
+        box.addView(seek, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply {
+            topMargin = DisplayUtils.dp(this@SettingsActivity, 4f)
+        })
+        return box
     }
 
     private fun iconScaleSlider(): View {
@@ -746,13 +849,14 @@ class SettingsActivity : Activity() {
         }
     }
 
+    /** Finds Free Fire MAX first. Falls back to classic Free Fire if MAX is not installed. */
     private fun findFreeFirePackage(): String? {
         return try {
-            packageManager.getInstalledApplications(0)
-                .firstOrNull {
-                    GameBooster.isFreeFire(it.packageName, packageManager.getApplicationLabel(it).toString())
-                }
-                ?.packageName
+            val installed = packageManager.getInstalledApplications(0).map {
+                it.packageName to packageManager.getApplicationLabel(it).toString()
+            }
+            installed.firstOrNull { GameBooster.isFreeFireMax(it.first, it.second) }?.first
+                ?: installed.firstOrNull { GameBooster.isFreeFire(it.first, it.second) }?.first
         } catch (_: Exception) {
             null
         }
@@ -761,14 +865,14 @@ class SettingsActivity : Activity() {
     private fun openFreeFireBatterySetting() {
         val pkg = findFreeFirePackage()
         if (pkg == null) {
-            Toast.makeText(this, "Free Fire is not installed", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Free Fire MAX is not installed", Toast.LENGTH_SHORT).show()
             return
         }
         try {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
             Toast.makeText(this, "Tap Battery and choose Unrestricted", Toast.LENGTH_LONG).show()
         } catch (_: Exception) {
-            Toast.makeText(this, "Unable to open Free Fire settings", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Unable to open Free Fire MAX settings", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -794,19 +898,19 @@ class SettingsActivity : Activity() {
             )
         }
         card.addView(TextView(this).apply {
-            text = "Free Fire: Fast Touch + Steady Aim"
+            text = "Free Fire MAX: Fast Touch + Steady Aim"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             setTextColor(palette.textPrimary)
         })
         card.addView(TextView(this).apply {
-            text = "1. Open Free Fire, tap the gear icon, then tap Settings.\n2. Open the Graphics tab. Set Graphics to Smooth and FPS to High. Tap Confirm and restart the game."
+            text = "1. Open Free Fire MAX, tap the gear icon, then tap Settings.\n2. Open the Graphics tab. Set Graphics to Smooth and FPS to High. Tap Confirm and restart the game."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(palette.textSecondary)
             setPadding(0, DisplayUtils.dp(this@SettingsActivity, 10f), 0, DisplayUtils.dp(this@SettingsActivity, 6f))
         })
         card.addView(TextView(this).apply {
-            text = "3. In this launcher, tap Free Fire Battery Setting above and choose Unrestricted."
+            text = "3. In this launcher, tap Free Fire MAX Battery Setting above and choose Unrestricted."
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(palette.textSecondary)
             setPadding(0, 0, 0, DisplayUtils.dp(this@SettingsActivity, 6f))
@@ -824,8 +928,25 @@ class SettingsActivity : Activity() {
             setTextColor(palette.textPrimary)
             setPadding(0, DisplayUtils.dp(this@SettingsActivity, 4f), 0, 0)
         })
+        val tuneOn = prefs.freeFireTuneEnabled
+        val tune = FreeFireTune.of(prefs.freeFireAimShake, prefs.freeFireTouchResponse)
+        val sensitivityLead = if (tuneOn) {
+            "Start with these guide numbers from Game Boost: ${tune.sensitivityText()}."
+        } else {
+            "Start with this balanced set: General 185, Red Dot 175, 2x Scope 165, 4x Scope 155, AWM Scope 100, Free Look 140."
+        }
+        val precisionStep = if (tuneOn) {
+            "3. Open Controls, then Aim Precision. Your Aim Shake slider recommends ${tune.aimPrecision}."
+        } else {
+            "3. If aim shakes when scoped: open Controls, set Aim Precision to Precise on Scope.\n4. If it shakes in close fights too: choose Full Control."
+        }
+        val changeStep = if (tuneOn) {
+            "4. Change only the slider that still shakes or feels slow, by 5 at a time. Test in Training Ground."
+        } else {
+            "5. Change only the slider that shakes, by 5 at a time. Test in Training Ground."
+        }
         card.addView(TextView(this).apply {
-            text = "1. Open Settings, then Sensitivity. Start with this balanced set: General 185, Red Dot 175, 2x Scope 165, 4x Scope 155, AWM Scope 100, Free Look 140.\n2. Set Gyroscope to 0.\n3. If aim shakes when scoped: open Controls, set Aim Precision to Precise on Scope.\n4. If it shakes in close fights too: choose Full Control.\n5. Change only the slider that shakes, by 5 at a time. Test in Training Ground."
+            text = "1. Open Settings, then Sensitivity. $sensitivityLead\n2. Set Gyroscope to 0.\n$precisionStep\n$changeStep"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setTextColor(palette.textSecondary)
             setPadding(0, DisplayUtils.dp(this@SettingsActivity, 6f), 0, DisplayUtils.dp(this@SettingsActivity, 6f))
@@ -856,7 +977,7 @@ class SettingsActivity : Activity() {
             setOnClickListener { dialog.dismiss() }
         }
         val openBtn = TextView(this).apply {
-            text = "Open Free Fire"
+            text = "Open Free Fire MAX"
             gravity = Gravity.CENTER
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
@@ -907,23 +1028,23 @@ class SettingsActivity : Activity() {
     private fun openFreeFireGame() {
         val pkg = findFreeFirePackage()
         if (pkg == null) {
-            Toast.makeText(this, "Free Fire is not installed", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Free Fire MAX is not installed", Toast.LENGTH_SHORT).show()
             return
         }
         val launch = packageManager.getLaunchIntentForPackage(pkg)
         if (launch == null) {
-            Toast.makeText(this, "Unable to open Free Fire", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Unable to open Free Fire MAX", Toast.LENGTH_SHORT).show()
             return
         }
         try {
             startActivity(launch)
         } catch (_: Exception) {
-            Toast.makeText(this, "Unable to open Free Fire", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Unable to open Free Fire MAX", Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun runBoostNow() {
-        Toast.makeText(this, "Boosting Free Fire…", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Boosting Free Fire MAX…", Toast.LENGTH_SHORT).show()
         gameBooster.boost { result ->
             Toast.makeText(this, "Boost done · ${GameBooster.freedText(result.freedBytes)}", Toast.LENGTH_SHORT).show()
         }
