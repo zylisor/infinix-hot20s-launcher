@@ -46,9 +46,17 @@ object DisplayUtils {
         }
     }
 
-    fun currentRefreshRate(activity: Activity): Float {
+    /** Highest refresh rate the display offers at the current resolution, in Hz. */
+    fun maxRefreshRate(activity: Activity): Float {
         val display = activity.display ?: return 60f
-        return display.mode?.refreshRate ?: 60f
+        val current = display.mode ?: return 60f
+        val best = display.supportedModes
+            .filter {
+                it.physicalWidth == current.physicalWidth &&
+                    it.physicalHeight == current.physicalHeight
+            }
+            .maxByOrNull { it.refreshRate } ?: return 60f
+        return best.refreshRate
     }
 
     fun configureEdgeToEdge(activity: Activity, lightIcons: Boolean) {

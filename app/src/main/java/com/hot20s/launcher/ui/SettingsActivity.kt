@@ -403,7 +403,7 @@ class SettingsActivity : Activity() {
         contentContainer.addView(updateCard)
 
         // Device footer
-        val hz = DisplayUtils.currentRefreshRate(this).toInt()
+        val hz = DisplayUtils.maxRefreshRate(this).toInt()
         val dm = resources.displayMetrics
         contentContainer.addView(TextView(this).apply {
             text = "Hot20S Launcher v${BuildConfig.VERSION_NAME}  •  ${Build.MODEL}\nAndroid ${Build.VERSION.RELEASE}  •  ${dm.widthPixels}×${dm.heightPixels} @ ${hz} Hz"
