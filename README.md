@@ -6,14 +6,14 @@ A lightweight, native Kotlin Android home launcher (no AppCompat, tiny APK) buil
 
 Grab the latest signed APK from [**Releases**](https://github.com/zylisor/infinix-hot20s-launcher/releases/latest).
 
-1. Download `Hot20SLauncher-v1.2.2.apk` on your phone.
+1. Download `Hot20SLauncher-v1.2.3.apk` on your phone.
 2. Tap the downloaded APK and allow **Install unknown apps** if prompted.
 3. Open **Hot20S Launcher**, tap the settings gear in the search bar, and select **Set as Default Home App** (or via XOS: *Settings → Apps & notifications → Default apps → Home app*).
 
 ## Features
 
 - **Classic Modern Grid & Dock**: Pixel-inspired multi-page home grid, translucent glass dock, continuous page indicator pills, wallpaper parallax, and drag-and-drop reordering across pages and dock (with edge auto-paging up to 6 pages).
-- **Wallpaper-Tinted Glass Theme**: Dynamically extracts wallpaper colors via `WallpaperManager.getWallpaperColors`, supports **Auto**, **Glass Dark**, **Glass Light**, and **AMOLED** modes, plus optional Android 12+ real-time cross-window backdrop blur.
+- **Mint Glass Theme**: A mint glass palette built around **#00FFF6**, with a separate color combination for each mode. **Mint Glass Dark** uses deep teal glass with a bright #00FFF6 accent and rim. **Mint Glass Light** uses frosty mint-white glass with a deeper mint accent (#00A9A0) for contrast. **Mint AMOLED** uses true black panels with a thin mint rim. **Auto** follows the phone's dark mode and picks the dark or light mint set. Optional Android 12+ real-time cross-window backdrop blur.
 - **Live System Stats Widget**: Circular ring gauges showing **Battery % / temperature / charging**, **RAM usage**, and **free storage**, refreshing only while visible.
 - **4 Clock Styles**: Stacked, Hero, Analog Glass (with second hand), and Compact bar — tap the clock for Alarms and the date for Calendar.
 - **Swipe-Up App Drawer**: 1:1 vertical drag gesture, sticky search bar, recent apps strip, sorted A–Z grid, and a right-edge fast-scroll alphabet scrubber with floating letter bubble.

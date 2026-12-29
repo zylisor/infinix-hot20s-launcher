@@ -166,7 +166,7 @@ class SystemStatsWidgetView(context: Context) : LinearLayout(context) {
             style = Paint.Style.STROKE
             strokeWidth = stroke
             strokeCap = Paint.Cap.ROUND
-            color = 0xFF38BDF8.toInt()
+            color = 0xFF00FFF6.toInt()
         }
         private val oval = RectF()
         private var currentProgress = 0f

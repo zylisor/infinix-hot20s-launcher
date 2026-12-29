@@ -20,8 +20,8 @@ android {
         // Android 12 only, for the Infinix Hot 20S (X6827)
         minSdk = 31
         targetSdk = 31
-        versionCode = 14
-        versionName = "1.2.2"
+        versionCode = 15
+        versionName = "1.2.3"
 
         buildConfigField("String", "GITHUB_OWNER", "\"zylisor\"")
         buildConfigField("String", "GITHUB_REPO", "\"infinix-hot20s-launcher\"")

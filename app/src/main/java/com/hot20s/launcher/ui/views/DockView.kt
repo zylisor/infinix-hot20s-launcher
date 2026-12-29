@@ -229,7 +229,7 @@ class DockView(context: Context) : LinearLayout(context) {
         private var slot = -1
         private var count = 5
         private var padX = 0
-        private var accentColor = 0xFF38BDF8.toInt()
+        private var accentColor = 0xFF00FFF6.toInt()
         private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE

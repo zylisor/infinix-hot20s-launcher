@@ -5,9 +5,9 @@ import android.os.UserHandle
 
 enum class ThemeMode(val key: String, val label: String) {
     AUTO("auto", "Auto"),
-    DARK("dark", "Glass Dark"),
-    LIGHT("light", "Glass Light"),
-    AMOLED("amoled", "AMOLED");
+    DARK("dark", "Mint Glass Dark"),
+    LIGHT("light", "Mint Glass Light"),
+    AMOLED("amoled", "Mint AMOLED");
 
     companion object {
         fun fromKey(key: String?): ThemeMode =
