@@ -66,6 +66,12 @@ class AppRepository(context: Context) {
         }
     }
 
+    /** Stops package listening and releases the worker thread. */
+    fun shutdown() {
+        stopListening()
+        executor.shutdown()
+    }
+
     fun stopListening() {
         callback?.let {
             try {
@@ -103,6 +109,7 @@ class AppRepository(context: Context) {
     }
 
     fun reload(onLoaded: (List<AppEntry>) -> Unit) {
+        if (executor.isShutdown) return
         executor.execute {
             val loaded = queryInstalledApps()
             allApps = loaded
@@ -177,6 +184,7 @@ class AppRepository(context: Context) {
             onReady(it)
             return
         }
+        if (executor.isShutdown) return
         executor.execute {
             val drawable = getIcon(entry)
             mainHandler.post { onReady(drawable) }

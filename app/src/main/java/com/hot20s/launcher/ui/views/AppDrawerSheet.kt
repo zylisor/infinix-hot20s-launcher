@@ -66,6 +66,7 @@ class AppDrawerSheet(context: Context) : FrameLayout(context) {
     private var filteredApps: List<AppEntry> = emptyList()
     private var iconScale = 100
     private var gridCols = -1
+    private var lastBindSignature: String? = null
 
     private var activeLetters: List<String> = emptyList()
     private var lastScrubLetter: String? = null
@@ -296,6 +297,18 @@ class AppDrawerSheet(context: Context) : FrameLayout(context) {
         columns: Int,
         iconScalePercent: Int
     ) {
+        // Skip the full rebuild when nothing the drawer shows has changed (for example
+        // when returning from an app). This keeps resume snappy at 120 Hz.
+        val signature = buildString {
+            append(newPalette.hashCode()).append('|')
+                .append(columns).append('|')
+                .append(iconScalePercent).append('|')
+            for (app in apps) append(app.componentKey).append(':').append(app.label).append(',')
+            append('|')
+            for (app in recents) append(app.componentKey).append(',')
+        }
+        if (signature == lastBindSignature) return
+        lastBindSignature = signature
         repo = repository
         palette = newPalette
         allVisibleApps = apps

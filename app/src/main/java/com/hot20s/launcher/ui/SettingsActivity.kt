@@ -1,6 +1,7 @@
 package com.hot20s.launcher.ui
 
 import android.app.Activity
+import android.app.ActivityOptions
 import android.app.Dialog
 import android.app.role.RoleManager
 import android.content.Context
@@ -74,6 +75,7 @@ class SettingsActivity : Activity() {
     private var discoveredRelease: UpdateRelease? = null
     private var pendingInstallApk: File? = null
     private var activeUpdateDialog: Dialog? = null
+    private var activeSheetDialog: Dialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -94,7 +96,7 @@ class SettingsActivity : Activity() {
         rootFrame = FrameLayout(this)
         contentScroll = ScrollView(this).apply {
             isVerticalScrollBarEnabled = false
-            clipToPadding = false
+            clipToPadding = true
         }
         contentContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -798,7 +800,15 @@ class SettingsActivity : Activity() {
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, DisplayUtils.dp(this@SettingsActivity, 10f), 0, DisplayUtils.dp(this@SettingsActivity, 10f))
                 if (app != null) {
-                    val iv = ImageView(this@SettingsActivity).apply { setImageDrawable(repo.getIcon(app)) }
+                    val iv = ImageView(this@SettingsActivity)
+                    val cached = repo.getCachedIcon(app)
+                    if (cached != null) {
+                        iv.setImageDrawable(cached)
+                    } else {
+                        repo.loadIconAsync(app) { icon ->
+                            if (iv.isAttachedToWindow) iv.setImageDrawable(icon)
+                        }
+                    }
                     val sz = DisplayUtils.dp(this@SettingsActivity, 34f)
                     addView(iv, LinearLayout.LayoutParams(sz, sz))
                 }
@@ -828,17 +838,8 @@ class SettingsActivity : Activity() {
             isVerticalScrollBarEnabled = false
             addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
-        val wrap = LinearLayout(this).apply {
-            val m = DisplayUtils.dp(this@SettingsActivity, 14f)
-            setPadding(m, m, m, DisplayUtils.dp(this@SettingsActivity, 24f))
-            addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
-        dialog.setContentView(wrap)
-        dialog.window?.setLayout(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.WRAP_CONTENT
-        )
-        dialog.show()
+        DisplayUtils.showBottomSheetDialog(dialog, scroll, palette, this)
+        trackSheetDialog(dialog)
         val maxHeight = (resources.displayMetrics.heightPixels * 0.7f).toInt()
         scroll.post {
             if (scroll.height > maxHeight) {
@@ -849,8 +850,24 @@ class SettingsActivity : Activity() {
         }
     }
 
+    private fun trackSheetDialog(dialog: Dialog) {
+        activeSheetDialog?.dismiss()
+        activeSheetDialog = dialog
+        dialog.setOnDismissListener {
+            if (activeSheetDialog === dialog) activeSheetDialog = null
+        }
+    }
+
     /** Finds Free Fire MAX first. Falls back to classic Free Fire if MAX is not installed. */
     private fun findFreeFirePackage(): String? {
+        // Fast path: check the known packages directly instead of scanning every app.
+        for (pkg in listOf("com.dts.freefiremax", "com.dts.freefireth")) {
+            try {
+                packageManager.getPackageInfo(pkg, 0)
+                return pkg
+            } catch (_: Exception) {
+            }
+        }
         return try {
             val installed = packageManager.getInstalledApplications(0).map {
                 it.packageName to packageManager.getApplicationLabel(it).toString()
@@ -1004,17 +1021,8 @@ class SettingsActivity : Activity() {
             isVerticalScrollBarEnabled = false
             addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         }
-        val wrap = LinearLayout(this).apply {
-            val m = DisplayUtils.dp(this@SettingsActivity, 14f)
-            setPadding(m, m, m, DisplayUtils.dp(this@SettingsActivity, 24f))
-            addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
-        dialog.setContentView(wrap)
-        dialog.window?.setLayout(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.WRAP_CONTENT
-        )
-        dialog.show()
+        DisplayUtils.showBottomSheetDialog(dialog, scroll, palette, this)
+        trackSheetDialog(dialog)
         val maxHeight = (resources.displayMetrics.heightPixels * 0.78f).toInt()
         scroll.post {
             if (scroll.height > maxHeight) {
@@ -1036,8 +1044,39 @@ class SettingsActivity : Activity() {
             Toast.makeText(this, "Unable to open Free Fire MAX", Toast.LENGTH_SHORT).show()
             return
         }
+        val appLabel = try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+        } catch (_: Exception) {
+            null
+        }
+        val gameName = if (GameBooster.isFreeFireMax(pkg, appLabel)) {
+            "Free Fire MAX"
+        } else {
+            appLabel?.takeIf { it.isNotBlank() } ?: "Free Fire"
+        }
+        if (prefs.freeFireBoost) {
+            // Run the same boost as the home screen launch so the guide button is consistent.
+            gameBooster.boost { result ->
+                Toast.makeText(
+                    applicationContext,
+                    "$gameName Boost: ${GameBooster.freedText(result.freedBytes)}",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
         try {
-            startActivity(launch)
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // Skip the open animation so Free Fire MAX starts faster.
+            val opts = try {
+                ActivityOptions.makeCustomAnimation(this, 0, 0).toBundle()
+            } catch (_: Exception) {
+                null
+            }
+            if (opts != null) {
+                startActivity(launch, opts)
+            } else {
+                startActivity(launch)
+            }
         } catch (_: Exception) {
             Toast.makeText(this, "Unable to open Free Fire MAX", Toast.LENGTH_SHORT).show()
         }
@@ -1046,7 +1085,11 @@ class SettingsActivity : Activity() {
     private fun runBoostNow() {
         Toast.makeText(this, "Boosting Free Fire MAX…", Toast.LENGTH_SHORT).show()
         gameBooster.boost { result ->
-            Toast.makeText(this, "Boost done · ${GameBooster.freedText(result.freedBytes)}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                applicationContext,
+                "Boost done · ${GameBooster.freedText(result.freedBytes)}",
+                Toast.LENGTH_SHORT
+            ).show()
         }
     }
 
@@ -1061,6 +1104,7 @@ class SettingsActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (blockedDevice) return
+        DisplayUtils.preferHighestRefreshRate(this)
         // If user just granted "Install unknown apps" permission, resume installing cleanly
         val apk = pendingInstallApk
         if (apk != null && apk.exists()) {
@@ -1076,6 +1120,13 @@ class SettingsActivity : Activity() {
     override fun onDestroy() {
         activeUpdateDialog?.dismiss()
         activeUpdateDialog = null
+        activeSheetDialog?.dismiss()
+        activeSheetDialog = null
+        if (!blockedDevice) {
+            updater.shutdown()
+            gameBooster.shutdown()
+            repo.shutdown()
+        }
         super.onDestroy()
     }
 
@@ -1292,17 +1343,7 @@ class SettingsActivity : Activity() {
         })
         card.addView(btnRow)
 
-        val wrap = LinearLayout(this).apply {
-            val m = DisplayUtils.dp(this@SettingsActivity, 14f)
-            setPadding(m, m, m, DisplayUtils.dp(this@SettingsActivity, 24f))
-            addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
-        dialog.setContentView(wrap)
-        dialog.window?.setLayout(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.WRAP_CONTENT
-        )
         activeUpdateDialog = dialog
-        dialog.show()
+        DisplayUtils.showBottomSheetDialog(dialog, card, palette, this)
     }
 }

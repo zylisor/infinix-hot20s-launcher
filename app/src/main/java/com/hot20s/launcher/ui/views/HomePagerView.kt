@@ -46,7 +46,13 @@ class HomePagerView(context: Context) : ViewGroup(context) {
     var pagingLocked: Boolean = false
         set(value) {
             field = value
-            if (value) cancelEmptyLongPress()
+            if (value) {
+                cancelEmptyLongPress()
+                isDraggingH = false
+                velocityTracker?.recycle()
+                velocityTracker = null
+                if (!scroller.isFinished) scroller.abortAnimation()
+            }
         }
 
     init {
@@ -141,7 +147,7 @@ class HomePagerView(context: Context) : ViewGroup(context) {
                 velocityTracker?.addMovement(ev)
                 val dx = abs(ev.x - downX)
                 val dy = abs(ev.y - downY)
-                if (dx > touchSlop && dx > dy * 1.15f) {
+                if (dx > touchSlop && dx > dy * 1.05f) {
                     isDraggingH = true
                     lastX = ev.x
                     parent?.requestDisallowInterceptTouchEvent(true)
@@ -211,8 +217,8 @@ class HomePagerView(context: Context) : ViewGroup(context) {
                         vt?.computeCurrentVelocity(1000, maxFlingVelocity.toFloat())
                         val vx = vt?.xVelocity ?: 0f
                         val target = when {
-                            vx < -minFlingVelocity * 4f -> currentPage + 1
-                            vx > minFlingVelocity * 4f -> currentPage - 1
+                            vx < -minFlingVelocity * 2f -> currentPage + 1
+                            vx > minFlingVelocity * 2f -> currentPage - 1
                             width > 0 -> ((scrollX + width * 0.5f) / width).toInt()
                             else -> currentPage
                         }

@@ -1,11 +1,18 @@
 package com.hot20s.launcher.ui
 
 import android.app.Activity
+import android.app.Dialog
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.graphics.Color
 import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
 import android.view.WindowManager
+import android.widget.LinearLayout
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import kotlin.math.roundToInt
 
 object DisplayUtils {
@@ -83,5 +90,77 @@ object DisplayUtils {
 
     fun lockPortrait(activity: Activity) {
         activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    }
+
+    /**
+     * Shows a bottom sheet inside a full-screen edge-to-edge dialog window so it
+     * receives real navigation bar and display cutout insets on both 3-button and
+     * gesture navigation devices. Tapping outside [content] dismisses the dialog.
+     */
+    fun showBottomSheetDialog(
+        dialog: Dialog,
+        content: View,
+        palette: LauncherPalette,
+        context: Context,
+        dimAmount: Float = if (palette.isDark) 0.48f else 0.28f
+    ) {
+        val side = dp(context, 14f)
+        val topBase = dp(context, 14f)
+        val bottomBase = dp(context, 14f)
+        content.isClickable = true
+
+        val wrap = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.BOTTOM
+            setPadding(side, topBase, side, bottomBase)
+            setOnClickListener { dialog.dismiss() }
+            addView(
+                content,
+                LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
+            )
+        }
+
+        val applyInsets: (WindowInsetsCompat) -> Unit = { insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val cutout = insets.getInsets(WindowInsetsCompat.Type.displayCutout())
+            wrap.setPadding(
+                side + maxOf(bars.left, cutout.left),
+                topBase + maxOf(bars.top, cutout.top),
+                side + maxOf(bars.right, cutout.right),
+                bottomBase + maxOf(bars.bottom, cutout.bottom)
+            )
+        }
+
+        // Seed from the host activity so frame 0 already clears the navigation bar.
+        (context as? Activity)?.window?.decorView?.let { host ->
+            ViewCompat.getRootWindowInsets(host)?.let(applyInsets)
+        }
+
+        ViewCompat.setOnApplyWindowInsetsListener(wrap) { _, insets ->
+            applyInsets(insets)
+            insets
+        }
+
+        dialog.setContentView(wrap)
+        dialog.window?.let { window ->
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            window.setLayout(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT
+            )
+            window.statusBarColor = Color.TRANSPARENT
+            window.navigationBarColor = Color.TRANSPARENT
+            window.isStatusBarContrastEnforced = false
+            window.isNavigationBarContrastEnforced = false
+            window.setDimAmount(dimAmount)
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.isAppearanceLightStatusBars = palette.lightSystemBars
+            controller.isAppearanceLightNavigationBars = palette.lightSystemBars
+        }
+        dialog.show()
+        wrap.requestApplyInsets()
     }
 }

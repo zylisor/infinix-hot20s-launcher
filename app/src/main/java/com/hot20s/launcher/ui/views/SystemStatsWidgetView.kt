@@ -213,6 +213,8 @@ class SystemStatsWidgetView(context: Context) : LinearLayout(context) {
 
         override fun onDetachedFromWindow() {
             animator?.cancel()
+            animator = null
+            currentProgress = targetProgress
             super.onDetachedFromWindow()
         }
     }

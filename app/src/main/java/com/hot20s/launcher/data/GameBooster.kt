@@ -24,7 +24,13 @@ class GameBooster(context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
 
+    /** Releases the worker thread after queued work finishes. */
+    fun shutdown() {
+        executor.shutdown()
+    }
+
     fun boost(onDone: ((BoostResult) -> Unit)? = null) {
+        if (executor.isShutdown) return
         executor.execute {
             clearOwnCache()
             val before = availableRam()

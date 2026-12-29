@@ -55,6 +55,7 @@ class AppUpdater(context: Context) {
         "https://api.github.com/repos/${BuildConfig.GITHUB_OWNER}/${BuildConfig.GITHUB_REPO}/releases/latest"
 
     fun checkForUpdate(onResult: (UpdateCheckResult) -> Unit) {
+        if (executor.isShutdown) return
         executor.execute {
             val result = try {
                 // The public REST API is limited to 60 requests/hour per IP and returns
@@ -304,14 +305,21 @@ class AppUpdater(context: Context) {
         return UpdateCheckResult.UpdateAvailable(release)
     }
 
+    /** Stops the worker thread. A running download sees its cancel flag and exits. */
+    fun shutdown() {
+        executor.shutdown()
+    }
+
     fun getCachedApkFor(release: UpdateRelease): File? {
         val safeName = sanitizeFilename("Hot20SLauncher-${release.versionName}.apk")
         val f = File(updatesDir, safeName)
-        return if (f.exists() && f.length() > 100_000L && (release.apkSizeBytes <= 0L || f.length() == release.apkSizeBytes)) {
-            f
-        } else {
-            null
-        }
+        if (!f.exists() || f.length() <= 100_000L) return null
+        if (release.apkSizeBytes <= 0L) return f
+        // Web asset sizes are rounded (for example "1.14 MB"), so compare with the same
+        // tolerance that the download check uses instead of requiring an exact match.
+        val diff = f.length() - release.apkSizeBytes
+        val allowed = maxOf(64L * 1024L, release.apkSizeBytes / 20L)
+        return if (diff in -allowed..allowed) f else null
     }
 
     fun downloadApk(
@@ -321,6 +329,7 @@ class AppUpdater(context: Context) {
         onComplete: (File) -> Unit,
         onError: (String) -> Unit
     ) {
+        if (executor.isShutdown) return
         executor.execute {
             val dir = updatesDir
             val safeName = sanitizeFilename("Hot20SLauncher-${release.versionName}.apk")

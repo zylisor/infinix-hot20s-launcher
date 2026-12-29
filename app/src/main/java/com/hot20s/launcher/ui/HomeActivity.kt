@@ -284,10 +284,15 @@ class HomeActivity : Activity() {
         drawerSheet = AppDrawerSheet(this).apply {
             visibility = View.INVISIBLE
             onAppClick = { app ->
-                launchApp(app)
+                // Stop any open animation first so it cannot pull the drawer back up.
+                drawerAnimator?.let { old ->
+                    drawerAnimator = null
+                    old.cancel()
+                }
                 setDrawerProgress(0f)
                 isDrawerOpen = false
                 clearSearchAndReset()
+                launchApp(app)
             }
             onAppLongPress = { app, _ ->
                 showAppActionMenu(app, fromHomeItem = null, fromDockSlot = -1)
@@ -299,7 +304,7 @@ class HomeActivity : Activity() {
                 setDrawerProgress(p)
             }
             onDragCloseRelease = { velY ->
-                val shouldClose = drawerProgress < 0.78f || velY > 900f
+                val shouldClose = drawerProgress < 0.82f || velY > 700f
                 animateDrawerTo(if (shouldClose) 0f else 1f)
             }
         }
@@ -342,6 +347,7 @@ class HomeActivity : Activity() {
         when {
             isDrawerOpen && drawerSheet.hasSearchText() -> drawerSheet.clearSearchAndReset()
             isDrawerOpen -> animateDrawerTo(0f)
+            drawerProgress > 0.01f -> animateDrawerTo(0f)
             pager.currentPage > 0 -> pager.snapToPage(0, smooth = true)
             else -> {
                 // Home launcher ignores back on main home screen
@@ -648,7 +654,7 @@ class HomeActivity : Activity() {
                         velocityTracker?.addMovement(ev)
                         val dx = ev.rawX - gestureDownX
                         val dy = ev.rawY - gestureDownY
-                        if (gestureMode == GestureMode.NONE && abs(dy) > touchSlop * 1.2f && abs(dy) > abs(dx) * 1.35f) {
+                        if (gestureMode == GestureMode.NONE && abs(dy) > touchSlop && abs(dy) > abs(dx) * 1.1f) {
                             val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
                             super.dispatchTouchEvent(cancel)
                             cancel.recycle()
@@ -664,7 +670,7 @@ class HomeActivity : Activity() {
                             }
                         }
                         if (gestureMode == GestureMode.DRAWER_UP) {
-                            val span = (rootFrame.height * 0.72f).coerceAtLeast(300f)
+                            val span = (rootFrame.height * 0.62f).coerceAtLeast(300f)
                             val progress = ((gestureDownY - ev.rawY) / span).coerceIn(0f, 1f)
                             setDrawerProgress(progress)
                             return true
@@ -676,7 +682,7 @@ class HomeActivity : Activity() {
                         val vt = velocityTracker
                         vt?.computeCurrentVelocity(1000)
                         val vy = vt?.yVelocity ?: 0f
-                        val shouldOpen = drawerProgress > 0.24f || vy < -800f
+                        val shouldOpen = drawerProgress > 0.18f || vy < -650f
                         animateDrawerTo(if (shouldOpen) 1f else 0f)
                         gestureMode = GestureMode.NONE
                         gestureActive = false
@@ -740,7 +746,17 @@ class HomeActivity : Activity() {
         payload.sourceView.alpha = 0.25f
         val size = DisplayUtils.dp(this, 62f * (prefs.iconScalePercent / 100f))
         dragOverlay.layoutParams = FrameLayout.LayoutParams(size, size)
-        dragOverlay.setImageDrawable(repo.getIcon(payload.app))
+        val cachedIcon = repo.getCachedIcon(payload.app)
+        if (cachedIcon != null) {
+            dragOverlay.setImageDrawable(cachedIcon)
+        } else {
+            dragOverlay.setImageDrawable(null)
+            repo.loadIconAsync(payload.app) { icon ->
+                if (isDraggingIcon && armedDrag?.app?.componentKey == payload.app.componentKey) {
+                    dragOverlay.setImageDrawable(icon)
+                }
+            }
+        }
         dragOverlay.visibility = View.VISIBLE
         dragOverlay.x = rawX + dragOffsetX - size / 2f
         dragOverlay.y = rawY + dragOffsetY - size / 2f
@@ -995,8 +1011,10 @@ class HomeActivity : Activity() {
             },
             onRefresh = {
                 repo.reload {
-                    refreshAllViews(preservePage = true)
-                    Toast.makeText(this, "Apps refreshed", Toast.LENGTH_SHORT).show()
+                    if (!isFinishing && !isDestroyed) {
+                        refreshAllViews(preservePage = true)
+                        Toast.makeText(this, "Apps refreshed", Toast.LENGTH_SHORT).show()
+                    }
                 }
             },
             onResetLayout = {
@@ -1025,9 +1043,17 @@ class HomeActivity : Activity() {
         if (p <= 0.001f) {
             drawerSheet.visibility = View.INVISIBLE
             drawerSheet.translationY = h
+            // Drop the hardware layer once the transition is done.
+            if (homeContent.layerType != View.LAYER_TYPE_NONE) {
+                homeContent.setLayerType(View.LAYER_TYPE_NONE, null)
+            }
         } else {
             drawerSheet.visibility = View.VISIBLE
             drawerSheet.translationY = h * (1f - p)
+            // Render the scaled/faded home to one texture during the transition.
+            if (homeContent.layerType != View.LAYER_TYPE_HARDWARE) {
+                homeContent.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            }
         }
         homeContent.alpha = (1f - p * 0.85f).coerceIn(0.15f, 1f)
         val scale = 1f - p * 0.055f
@@ -1037,8 +1063,10 @@ class HomeActivity : Activity() {
     }
 
     private fun updateBlurForProgress(progress: Float) {
-        val target = if (prefs.glassBlurEnabled && progress > 0.01f) {
-            (DisplayUtils.dp(this, 24f) * progress).toInt()
+        // Change the blur only when the drawer crosses half open. Updating the radius
+        // every frame sent a WindowManager call per touch move, which made drags heavy.
+        val target = if (prefs.glassBlurEnabled && progress > 0.5f) {
+            DisplayUtils.dp(this, 20f)
         } else {
             0
         }
@@ -1048,9 +1076,13 @@ class HomeActivity : Activity() {
     }
 
     private fun animateDrawerTo(target: Float, onEnd: (() -> Unit)? = null) {
-        drawerAnimator?.cancel()
+        // Detach the old animator before cancelling so its end listener does not run.
+        drawerAnimator?.let { old ->
+            drawerAnimator = null
+            old.cancel()
+        }
         val start = drawerProgress
-        drawerAnimator = ValueAnimator.ofFloat(start, target.coerceIn(0f, 1f)).apply {
+        val animator = ValueAnimator.ofFloat(start, target.coerceIn(0f, 1f)).apply {
             duration = (240L * abs(target - start).coerceAtLeast(0.35f)).toLong().coerceIn(120L, 260L)
             interpolator = DecelerateInterpolator(2.0f)
             addUpdateListener {
@@ -1058,6 +1090,8 @@ class HomeActivity : Activity() {
             }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (animation !== drawerAnimator) return
+                    drawerAnimator = null
                     isDrawerOpen = target >= 0.99f
                     if (!isDrawerOpen) {
                         drawerSheet.clearSearchAndReset()
@@ -1065,8 +1099,9 @@ class HomeActivity : Activity() {
                     onEnd?.invoke()
                 }
             })
-            start()
         }
+        drawerAnimator = animator
+        animator.start()
     }
 
     private fun updateWallpaperParallax(pagePos: Float) {
@@ -1333,9 +1368,16 @@ class HomeActivity : Activity() {
         mainHandler.removeCallbacksAndMessages(null)
         statsExecutor.shutdownNow()
         if (!blockedDevice) {
-            drawerAnimator?.cancel()
+            drawerAnimator?.let { old ->
+                drawerAnimator = null
+                old.cancel()
+            }
             unregisterWallpaperListener()
-            repo.stopListening()
+            velocityTracker?.recycle()
+            velocityTracker = null
+            repo.shutdown()
+            updater.shutdown()
+            gameBooster.shutdown()
         }
         super.onDestroy()
     }

@@ -9,7 +9,6 @@ import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.Window
-import android.view.WindowManager
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -37,7 +36,7 @@ object GlassMenus {
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = ThemeEngine.glassDrawable(
-                palette.glassFillStrong,
+                menuSurfaceColor(palette),
                 palette.glassBorder,
                 DisplayUtils.dpF(context, 28f),
                 DisplayUtils.dp(context, 1f)
@@ -62,7 +61,14 @@ object GlassMenus {
             )
         }
         val iconView = ImageView(context).apply {
-            setImageDrawable(repo.getIcon(app))
+            val cached = repo.getCachedIcon(app)
+            if (cached != null) {
+                setImageDrawable(cached)
+            } else {
+                repo.loadIconAsync(app) { icon ->
+                    if (isAttachedToWindow) setImageDrawable(icon)
+                }
+            }
         }
         val iconSz = DisplayUtils.dp(context, 42f)
         header.addView(iconView, LinearLayout.LayoutParams(iconSz, iconSz))
@@ -133,7 +139,7 @@ object GlassMenus {
             })
         }
 
-        showDialogWithMargins(dialog, root, context)
+        showDialogWithMargins(dialog, root, palette, context)
     }
 
     fun showWallpaperMenu(
@@ -148,7 +154,7 @@ object GlassMenus {
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = ThemeEngine.glassDrawable(
-                palette.glassFillStrong,
+                menuSurfaceColor(palette),
                 palette.glassBorder,
                 DisplayUtils.dpF(context, 28f),
                 DisplayUtils.dp(context, 1f)
@@ -192,31 +198,42 @@ object GlassMenus {
             onResetLayout()
         })
 
-        showDialogWithMargins(dialog, root, context)
+        showDialogWithMargins(dialog, root, palette, context)
+    }
+
+    private fun menuSurfaceColor(palette: LauncherPalette): Int {
+        // Keep the glass tint and border while raising opacity so icons behind the menu
+        // do not bleed through the labels.
+        val alpha = when {
+            palette.isAmoled -> 248
+            palette.isDark -> 242
+            else -> 246
+        }
+        return ColorUtils.setAlphaComponent(palette.glassFillStrong, alpha)
     }
 
     private fun createGlassSheet(context: Context, palette: LauncherPalette): Dialog {
         return Dialog(context).apply {
             requestWindowFeature(Window.FEATURE_NO_TITLE)
             window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            window?.setDimAmount(if (palette.isDark) 0.48f else 0.28f)
+            window?.setDimAmount(if (palette.isDark) 0.56f else 0.34f)
             window?.setGravity(Gravity.BOTTOM)
         }
     }
 
-    private fun showDialogWithMargins(dialog: Dialog, content: View, context: Context) {
-        val wrap = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            val m = DisplayUtils.dp(context, 14f)
-            setPadding(m, m, m, DisplayUtils.dp(context, 22f))
-            addView(content, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
-        dialog.setContentView(wrap)
-        dialog.window?.setLayout(
-            WindowManager.LayoutParams.MATCH_PARENT,
-            WindowManager.LayoutParams.WRAP_CONTENT
+    private fun showDialogWithMargins(
+        dialog: Dialog,
+        content: View,
+        palette: LauncherPalette,
+        context: Context
+    ) {
+        DisplayUtils.showBottomSheetDialog(
+            dialog = dialog,
+            content = content,
+            palette = palette,
+            context = context,
+            dimAmount = if (palette.isDark) 0.56f else 0.34f
         )
-        dialog.show()
     }
 
     private fun divider(context: Context, palette: LauncherPalette): View {
